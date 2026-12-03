@@ -14,7 +14,21 @@ import sqlite3
 from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
-PEDACO = 10 * 1024 * 1024  # 10 MB por arquivo (limite do Cloudflare Pages é 25 MB)
+PEDACO = 2 * 1024 * 1024  # 2 MB por arquivo: se o servidor ignorar o Range, o custo é pequeno
+
+
+def corrigir_worker(caminho: Path):
+    """Alguns servidores (ex.: GitHub Pages) às vezes ignoram o pedido de trecho (Range)
+    e devolvem o arquivo inteiro com status 200. A biblioteca original usaria o arquivo
+    inteiro como se fosse o trecho e acusaria 'database disk image is malformed'.
+    Aqui, se vier 200 com mais bytes que o pedido, recortamos só o trecho certo."""
+    js = caminho.read_text(encoding="utf-8")
+    antigo = 'if(void 0!==i.response)return i.response;'
+    novo = ('if(void 0!==i.response){if(i.status===200&&this.length!==this.chunkSize'
+            '&&i.response.byteLength>n-r+1)return i.response.slice(r,n+1);return i.response}')
+    if antigo not in js:
+        raise SystemExit("Biblioteca sql.js-httpvfs mudou: revise corrigir_worker().")
+    caminho.write_text(js.replace(antigo, novo, 1), encoding="utf-8")
 
 
 def main():
@@ -31,6 +45,7 @@ def main():
     (saida / "lib").mkdir(exist_ok=True)
     for f in ("index.js", "sqlite.worker.js", "sql-wasm.wasm"):
         shutil.copy(Path(a.lib) / f, saida / "lib" / f)
+    corrigir_worker(saida / "lib" / "sqlite.worker.js")
     shutil.copy(RAIZ / "config" / "classificacao.json", saida / "classificacao.json")
 
     anos = []
