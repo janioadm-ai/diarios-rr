@@ -50,10 +50,14 @@ jobs:
       - name: Publicar
         id: publicar
         run: |
-          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            npx --yes wrangler@3 pages project create "$PROJETO" --production-branch=main || true
-            npx --yes wrangler@3 pages deploy publicar --project-name="$PROJETO" --branch=main --commit-dirty=true
+          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ] && \
+             { npx --yes wrangler@3 pages project create "$PROJETO" --production-branch=main || true; } && \
+             npx --yes wrangler@3 pages deploy publicar --project-name="$PROJETO" --branch=main --commit-dirty=true; then
             echo "destino=cloudflare" >> "$GITHUB_OUTPUT"
+          elif [ -n "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::warning::Cloudflare recusou a publicação (confira o token). Publicando no GitHub Pages, limitado a 900 MB."
+            python scripts/montar_site.py --bancos bancos --saida publicar --limite-mb 900
+            echo "destino=github" >> "$GITHUB_OUTPUT"
           else
             echo "Sem segredos do Cloudflare: publicando no GitHub Pages."
             echo "destino=github" >> "$GITHUB_OUTPUT"
