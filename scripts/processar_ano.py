@@ -1,0 +1,274 @@
+"""Coleta os Diários Oficiais de um ano, lê o texto (com OCR em português quando a página
+é imagem) e grava tudo no banco doe-AAAA.sqlite.
+
+Uso:  python scripts/processar_ano.py 2019 [--pasta trabalho] [--limite-minutos 320] [--enviar]
+
+--enviar  publica PDFs + banco no "release" acervo-AAAA do GitHub (usado nos robôs).
+O script pode ser interrompido e rodado de novo: ele pula o que já foi processado.
+"""
+import argparse
+import datetime as dt
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+from urllib.parse import urljoin
+
+import pymupdf as fitz  # PyMuPDF
+import requests
+
+sys.path.insert(0, str(Path(__file__).parent))
+from comum import BASE_URL, Classificador, abrir_banco, achar_edicao  # noqa: E402
+
+CABECALHOS = {"User-Agent": "Mozilla/5.0 (pesquisa-doe-rr; coleta educada, 1 req/s)"}
+PAUSA = float(os.environ.get("DOE_PAUSA", "1.2"))
+RX_PDF = re.compile(r"""["'(]?([^"'()<>\s]*_edicoes/[^"'()<>\s]+?\.pdf)""", re.I)
+RX_DATA_ARQ = re.compile(r"(\d{4})(\d{2})(\d{2})")
+
+
+def log(*a):
+    print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+def baixar(sessao, url, destino=None, tentativas=4):
+    for n in range(tentativas):
+        try:
+            r = sessao.get(url, timeout=120, stream=bool(destino))
+            if r.status_code == 404:
+                return None
+            r.raise_for_status()
+            if destino:
+                tmp = Path(str(destino) + ".part")
+                with open(tmp, "wb") as f:
+                    for bloco in r.iter_content(1 << 16):
+                        f.write(bloco)
+                tmp.rename(destino)
+                return destino
+            r.encoding = r.encoding or "utf-8"
+            return r.text
+        except requests.RequestException as e:
+            espera = 5 * (n + 1)
+            log(f"  falha ({e.__class__.__name__}), nova tentativa em {espera}s")
+            time.sleep(espera)
+    raise RuntimeError(f"Não consegui baixar {url}")
+
+
+def listar_pdfs_do_mes(sessao, ano, mes):
+    url = f"{BASE_URL}/app/_visualizar-mes/?ano={ano}&mes={mes:02d}"
+    html = baixar(sessao, url) or ""
+    time.sleep(PAUSA)
+    achados = []
+    for m in RX_PDF.finditer(html):
+        absoluta = urljoin(url, m.group(1).replace("\\/", "/"))
+        if absoluta not in achados:
+            achados.append(absoluta)
+    return achados
+
+
+def adivinhar_pdfs_do_mes(sessao, ano, mes):
+    """Plano B, se a página do mês não listar nada: testa doe-AAAAMMDD.pdf dia a dia."""
+    achados = []
+    dia = dt.date(ano, mes, 1)
+    while dia.month == mes and dia <= dt.date.today():
+        url = f"{BASE_URL}/app/_edicoes/{ano}/{mes:02d}/doe-{dia:%Y%m%d}.pdf"
+        r = sessao.head(url, timeout=60, allow_redirects=True)
+        if r.status_code == 200 and "pdf" in r.headers.get("content-type", "").lower():
+            achados.append(url)
+        time.sleep(PAUSA / 2)
+        dia += dt.timedelta(days=1)
+    return achados
+
+
+def data_do_link(url, ano, mes):
+    nome = url.rsplit("/", 1)[-1]
+    for m in RX_DATA_ARQ.finditer(nome):
+        a, me, d = map(int, m.groups())
+        try:
+            return dt.date(a, me, d)
+        except ValueError:
+            pass
+    return dt.date(ano, mes, 1)  # sem dia no nome: usa o 1º dia do mês
+
+
+def precisa_ocr(doc):
+    sem_texto = 0
+    for p in doc:
+        if len(p.get_text().strip()) < 40 and p.get_images():
+            sem_texto += 1
+    return sem_texto
+
+
+def aplicar_ocr(origem: Path) -> bool:
+    destino = origem.with_suffix(".ocr.pdf")
+    cmd = ["ocrmypdf", "-l", "por", "--skip-text", "--rotate-pages", "--deskew",
+           "--jobs", str(os.cpu_count() or 2), "--output-type", "pdf",
+           "--optimize", "1", "--quiet", str(origem), str(destino)]
+    r = subprocess.run(cmd)
+    if r.returncode == 0 and destino.exists():
+        destino.replace(origem)
+        return True
+    # --deskew/--rotate podem falhar em PDFs estranhos: tenta o básico
+    r = subprocess.run(["ocrmypdf", "-l", "por", "--skip-text", "--quiet",
+                        str(origem), str(destino)])
+    if r.returncode == 0 and destino.exists():
+        destino.replace(origem)
+        return True
+    log(f"  OCR falhou ({r.returncode}); mantendo o texto que existir")
+    return False
+
+
+def nome_copia(data: dt.date, usados: set) -> str:
+    base = f"DOE_{data:%d-%m-%Y}"
+    nome, n = f"{base}.pdf", 2
+    while nome in usados:
+        nome, n = f"{base}_{n}.pdf", n + 1
+    usados.add(nome)
+    return nome
+
+
+def enviar_release(ano, arquivos):
+    """Publica arquivos no release acervo-AAAA (precisa do gh e GH_TOKEN)."""
+    if not arquivos:
+        return
+    tag = f"acervo-{ano}"
+    if subprocess.run(["gh", "release", "view", tag], capture_output=True).returncode != 0:
+        subprocess.run(["gh", "release", "create", tag, "--title", f"Diários {ano}",
+                        "--notes", f"Acervo do Diário Oficial de Roraima - {ano}"], check=True)
+    for i in range(0, len(arquivos), 20):
+        subprocess.run(["gh", "release", "upload", tag, "--clobber",
+                        *map(str, arquivos[i:i + 20])], check=True)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("ano", type=int)
+    ap.add_argument("--pasta", default="trabalho")
+    ap.add_argument("--limite-minutos", type=float, default=320)
+    ap.add_argument("--enviar", action="store_true")
+    ap.add_argument("--meses", default="1-12", help="ex.: 3-5 ou 11")
+    ap.add_argument("--manter-pdfs", action="store_true")
+    args = ap.parse_args()
+
+    inicio = time.time()
+    ano = args.ano
+    pasta = Path(args.pasta) / str(ano)
+    (pasta / "pdfs").mkdir(parents=True, exist_ok=True)
+    banco = pasta / f"doe-{ano}.sqlite"
+    manifesto_arq = pasta / f"manifesto-{ano}.json"
+    manifesto = json.loads(manifesto_arq.read_text()) if manifesto_arq.exists() else {}
+
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    con = abrir_banco(banco)
+    classif = Classificador()
+    sessao = requests.Session()
+    sessao.headers.update(CABECALHOS)
+
+    # 1) Descobrir os PDFs do ano
+    m1, m2 = (args.meses.split("-") + [None])[:2]
+    meses = range(int(m1), int(m2 or m1) + 1)
+    hoje = dt.date.today()
+    links = []
+    for mes in meses:
+        if (ano, mes) > (hoje.year, hoje.month):
+            break
+        achados = listar_pdfs_do_mes(sessao, ano, mes)
+        if not achados:
+            achados = adivinhar_pdfs_do_mes(sessao, ano, mes)
+        log(f"{ano}-{mes:02d}: {len(achados)} PDF(s) listados")
+        links += [(data_do_link(u, ano, mes), u) for u in achados]
+    links = sorted(set(links))
+
+    novos = [(d, u) for d, u in links if manifesto.get(u, {}).get("status") != "ok"]
+    log(f"Total no ano: {len(links)} | novos para processar: {len(novos)}")
+
+    usados = {v.get("arquivo") for v in manifesto.values()}
+    pendentes_envio = []
+
+    def salvar_e_enviar(final=False):
+        con.commit()
+        manifesto_arq.write_text(json.dumps(manifesto, ensure_ascii=False, indent=1))
+        if args.enviar:
+            enviar_release(ano, pendentes_envio + [banco, manifesto_arq])
+            if not args.manter_pdfs:
+                for p in pendentes_envio:
+                    Path(p).unlink(missing_ok=True)
+            pendentes_envio.clear()
+
+    # 2) Baixar, ler e indexar cada edição
+    for i, (data, url) in enumerate(novos, 1):
+        if (time.time() - inicio) / 60 > args.limite_minutos:
+            log("Tempo-limite atingido: salvando progresso. Rode de novo para continuar.")
+            break
+        ja = con.execute("SELECT id FROM edicoes WHERE url_original=?", (url,)).fetchone()
+        if ja:  # ficou pela metade numa execução anterior: refaz
+            con.execute("DELETE FROM busca WHERE rowid IN (SELECT id FROM meta WHERE edicao_id=?)", (ja[0],))
+            con.execute("DELETE FROM conteudo WHERE id IN (SELECT id FROM meta WHERE edicao_id=?)", (ja[0],))
+            con.execute("DELETE FROM meta WHERE edicao_id=?", (ja[0],))
+            con.execute("DELETE FROM edicoes WHERE id=?", (ja[0],))
+
+        arquivo = manifesto.get(url, {}).get("arquivo") or nome_copia(data, usados)
+        destino = pasta / "pdfs" / arquivo
+        log(f"[{i}/{len(novos)}] {data:%d/%m/%Y} {url.rsplit('/', 1)[-1]} -> {arquivo}")
+        if not baixar(sessao, url, destino):
+            manifesto[url] = {"status": "404", "data": str(data)}
+            continue
+        time.sleep(PAUSA)
+
+        try:
+            doc = fitz.open(destino)
+        except Exception as e:  # PDF corrompido
+            log(f"  PDF ilegível: {e}")
+            manifesto[url] = {"status": "erro", "data": str(data), "arquivo": arquivo}
+            continue
+        usou_ocr = 0
+        faltando = precisa_ocr(doc)
+        if faltando:
+            log(f"  {faltando} página(s) são imagem: aplicando OCR em português...")
+            doc.close()
+            usou_ocr = int(aplicar_ocr(destino))
+            doc = fitz.open(destino)
+
+        textos = [p.get_text("text", sort=True) for p in doc]
+        doc.close()
+        sha = hashlib.sha256(destino.read_bytes()).hexdigest()
+        url_copia = (f"https://github.com/{repo}/releases/download/acervo-{ano}/{arquivo}"
+                     if repo else "")
+        cur = con.execute(
+            "INSERT INTO edicoes(data,edicao,arquivo,nome_original,url_original,url_copia,"
+            "paginas,ocr,bytes,sha256) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (str(data), achar_edicao(textos[0] if textos else ""), arquivo,
+             url.rsplit("/", 1)[-1], url, url_copia, len(textos), usou_ocr,
+             destino.stat().st_size, sha))
+        ed_id = cur.lastrowid
+        for n, texto in enumerate(textos, 1):
+            tags = classif.classificar(texto)
+            c = con.execute(
+                "INSERT INTO meta(edicao_id,pagina,data,orgaos,areas,categorias,tipos)"
+                " VALUES(?,?,?,?,?,?,?)",
+                (ed_id, n, str(data), tags["orgaos"], tags["areas"],
+                 tags["categorias"], tags["tipos"]))
+            con.execute("INSERT INTO conteudo(id,texto) VALUES(?,?)", (c.lastrowid, texto))
+            con.execute("INSERT INTO busca(rowid,texto) VALUES(?,?)", (c.lastrowid, texto))
+
+        manifesto[url] = {"status": "ok", "data": str(data), "arquivo": arquivo,
+                          "paginas": len(textos), "ocr": usou_ocr}
+        pendentes_envio.append(destino)
+        if len(pendentes_envio) >= 15:
+            salvar_e_enviar()
+
+    con.execute("INSERT INTO busca(busca) VALUES('optimize')")
+    con.commit()
+    con.execute("VACUUM")
+    salvar_e_enviar(final=True)
+    con.close()
+    ok = sum(1 for v in manifesto.values() if v.get("status") == "ok")
+    log(f"Concluído {ano}: {ok} edições no banco.")
+
+
+if __name__ == "__main__":
+    main()
