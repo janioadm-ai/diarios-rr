@@ -1,0 +1,75 @@
+# Monta o site de busca com todos os bancos e publica.
+# Se os segredos do Cloudflare existirem, publica no Cloudflare Pages (com login Google).
+# Se não existirem, publica no GitHub Pages (aberto, bom para testar no começo).
+name: Publicar site de busca
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  montar:
+    runs-on: ubuntu-latest
+    outputs:
+      destino: ${{ steps.publicar.outputs.destino }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      PROJETO: ${{ vars.CF_PAGES_PROJETO || 'diarios-rr' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Baixar a biblioteca do navegador
+        run: npm install --no-audit --no-fund
+
+      - name: Baixar os bancos de todos os anos
+        run: |
+          for tag in $(gh release list --limit 300 --json tagName -q '.[].tagName' | grep '^acervo-'); do
+            ano=${tag#acervo-}
+            gh release download "$tag" -p "doe-$ano.sqlite" -D "bancos/$ano" || true
+          done
+          ls -R bancos || true
+
+      - name: Montar o site
+        run: python scripts/montar_site.py --bancos bancos --saida publicar
+
+      - name: Publicar
+        id: publicar
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            npx --yes wrangler@3 pages project create "$PROJETO" --production-branch=main || true
+            npx --yes wrangler@3 pages deploy publicar --project-name="$PROJETO" --branch=main --commit-dirty=true
+            echo "destino=cloudflare" >> "$GITHUB_OUTPUT"
+          else
+            echo "Sem segredos do Cloudflare: publicando no GitHub Pages."
+            echo "destino=github" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Preparar pacote do GitHub Pages
+        if: steps.publicar.outputs.destino == 'github'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: publicar
+
+  github-pages:
+    needs: montar
+    if: needs.montar.outputs.destino == 'github'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
