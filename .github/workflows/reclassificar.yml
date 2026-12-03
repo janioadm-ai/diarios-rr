@@ -1,0 +1,37 @@
+# Rode depois de editar config/classificacao.json (órgãos, áreas, categorias, tipos de ato).
+# Recalcula os filtros de todos os anos sem baixar os PDFs de novo, e republica o site.
+name: Reclassificar filtros
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  reclassificar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q -r requirements.txt
+      - name: Reclassificar cada ano
+        run: |
+          for tag in $(gh release list --limit 300 --json tagName -q '.[].tagName' | grep '^acervo-'); do
+            ano=${tag#acervo-}
+            gh release download "$tag" -p "doe-$ano.sqlite" -D "trabalho/$ano" || continue
+            python scripts/reclassificar.py "trabalho/$ano/doe-$ano.sqlite"
+            gh release upload "$tag" --clobber "trabalho/$ano/doe-$ano.sqlite"
+          done
+
+  publicar:
+    needs: reclassificar
+    uses: ./.github/workflows/_publicar.yml
+    secrets: inherit
