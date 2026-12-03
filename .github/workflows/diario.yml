@@ -1,0 +1,40 @@
+# Roda sozinho todo dia às 6h17 (horário de Boa Vista): pega os diários novos e atualiza o site.
+name: Atualização diária
+
+on:
+  schedule:
+    - cron: "17 10 * * *"   # 10:17 UTC = 06:17 em Roraima
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  anos:
+    runs-on: ubuntu-latest
+    outputs:
+      lista: ${{ steps.calc.outputs.lista }}
+    steps:
+      - id: calc
+        run: |
+          export TZ=America/Boa_Vista
+          ano=$(date +%Y); dia=$(date +%j)
+          # nos primeiros 15 dias do ano, confere também o ano anterior (edições de fim de dezembro)
+          if [ "$((10#$dia))" -le 15 ]; then lista="[\"$ano\",\"$((ano-1))\"]"; else lista="[\"$ano\"]"; fi
+          echo "lista=$lista" >> "$GITHUB_OUTPUT"
+
+  processar:
+    needs: anos
+    strategy:
+      matrix:
+        ano: ${{ fromJson(needs.anos.outputs.lista) }}
+    uses: ./.github/workflows/_processar.yml
+    with:
+      ano: ${{ matrix.ano }}
+
+  publicar:
+    needs: processar
+    uses: ./.github/workflows/_publicar.yml
+    secrets: inherit
