@@ -1,0 +1,6 @@
+{
+  "name": "diarios-rr-site",
+  "private": true,
+  "description": "Biblioteca que permite ao navegador ler o banco de dados em pedaços",
+  "dependencies": { "sql.js-httpvfs": "0.8.12" }
+}
