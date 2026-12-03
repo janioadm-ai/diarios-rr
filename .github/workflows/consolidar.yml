@@ -1,0 +1,52 @@
+# Gera o PDF único do ano ("Diarios-AAAA.pdf") com marcadores dd/mm/aaaa de cada edição.
+# Automático: todo dia 2 de cada mês (o ano corrente é atualizado; em janeiro, fecha o ano anterior).
+# Manual: Actions > Consolidar PDF anual > Run workflow > informe o ano.
+name: Consolidar PDF anual
+
+on:
+  schedule:
+    - cron: "40 11 2 * *"
+  workflow_dispatch:
+    inputs:
+      ano:
+        description: "Ano a consolidar (ex.: 2000)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  consolidar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Liberar espaço em disco
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Definir o ano
+        run: |
+          if [ -n "${{ inputs.ano }}" ]; then ANO="${{ inputs.ano }}"; else ANO=$(TZ=America/Boa_Vista date -d "-2 days" +%Y); fi
+          echo "ANO=$ANO" >> "$GITHUB_ENV"
+
+      - name: Baixar as edições do ano
+        run: |
+          pip install -q -r requirements.txt
+          mkdir -p trabalho/$ANO/pdfs
+          gh release download acervo-$ANO -p "doe-$ANO.sqlite" -D trabalho/$ANO
+          gh release download acervo-$ANO -p "DOE_*.pdf" -D trabalho/$ANO/pdfs
+
+      - name: Juntar em um PDF
+        run: python scripts/consolidar.py $ANO
+
+      - name: Guardar no acervo
+        run: |
+          gh release upload acervo-$ANO --clobber $(cat trabalho/$ANO/consolidados.txt)
