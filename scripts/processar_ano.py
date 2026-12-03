@@ -245,7 +245,8 @@ def main():
             usou_ocr = int(aplicar_ocr(destino))
             doc = fitz.open(destino)
 
-        textos = [p.get_text("text", sort=True) for p in doc]
+        textos = [re.sub(r"[ \t]{2,}", " ", re.sub(r"[ \t]+\n", "\n", p.get_text("text", sort=True))).strip()
+                  for p in doc]
         doc.close()
         sha = hashlib.sha256(destino.read_bytes()).hexdigest()
         url_copia = (f"https://github.com/{repo}/releases/download/acervo-{ano}/{arquivo}"

@@ -273,6 +273,7 @@ function preencher(id, obj){
       $("#de").min = ini; $("#ate").max = fim;
       const ed = ANOS.reduce((s,a) => s + a.edicoes, 0), pg = ANOS.reduce((s,a) => s + a.paginas, 0);
       $("#acervo").textContent = `Acervo: ${ed.toLocaleString("pt-BR")} edições · ${pg.toLocaleString("pt-BR")} páginas · de ${dataBR(ini)} a ${dataBR(fim)}. Atualização automática diária.`;
+      fetch("fora.json").then(r => r.ok ? r.json() : []).then(f => { if(f.length) $("#acervo").textContent += ` Anos já processados, ainda não publicados: ${f.join(", ")}.`; }).catch(() => {});
     } else {
       $("#acervo").textContent = "O acervo ainda está sendo montado. Volte mais tarde.";
     }

@@ -43,7 +43,9 @@ jobs:
           ls -R bancos || true
 
       - name: Montar o site
-        run: python scripts/montar_site.py --bancos bancos --saida publicar
+        run: |
+          if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then LIMITE=0; else LIMITE=900; fi
+          python scripts/montar_site.py --bancos bancos --saida publicar --limite-mb $LIMITE
 
       - name: Publicar
         id: publicar

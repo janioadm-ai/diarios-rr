@@ -36,6 +36,8 @@ def main():
     ap.add_argument("--bancos", default="bancos")
     ap.add_argument("--saida", default="publicar")
     ap.add_argument("--lib", default="node_modules/sql.js-httpvfs/dist")
+    ap.add_argument("--limite-mb", type=float, default=0,
+                    help="tamanho máximo dos bancos no site (0 = sem limite). GitHub Pages: ~1 GB")
     a = ap.parse_args()
 
     saida = Path(a.saida)
@@ -49,7 +51,10 @@ def main():
     shutil.copy(RAIZ / "config" / "classificacao.json", saida / "classificacao.json")
 
     anos = []
-    for banco in sorted(Path(a.bancos).rglob("doe-*.sqlite")):
+    usado_mb = 0.0
+    fora = []
+    # do ano mais recente para o mais antigo: se houver limite, ficam os mais recentes
+    for banco in sorted(Path(a.bancos).rglob("doe-*.sqlite"), key=lambda b: b.stem, reverse=True):
         ano = banco.stem.split("-")[1]
         con = sqlite3.connect(banco)
         ed, pg, d1, d2, ocr = con.execute(
@@ -58,6 +63,12 @@ def main():
         con.close()
         if not ed:
             continue
+        mb = banco.stat().st_size / 1e6
+        if a.limite_mb and usado_mb + mb > a.limite_mb:
+            fora.append(int(ano))
+            print(f"{ano}: fica fora desta publicação (limite de {a.limite_mb:.0f} MB)")
+            continue
+        usado_mb += mb
         dados = banco.read_bytes()
         versao = hashlib.sha256(dados).hexdigest()[:10]
         destino = saida / "db" / ano / versao
@@ -76,6 +87,7 @@ def main():
 
     anos.sort(key=lambda x: -x["ano"])
     (saida / "anos.json").write_text(json.dumps(anos, ensure_ascii=False))
+    (saida / "fora.json").write_text(json.dumps(sorted(fora)))
     # cabeçalhos do Cloudflare Pages: configs nunca em cache, pedaços em cache longo
     (saida / "_headers").write_text(
         "/anos.json\n  Cache-Control: no-cache\n"
