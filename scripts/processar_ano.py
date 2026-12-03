@@ -210,9 +210,11 @@ def main():
             pendentes_envio.clear()
 
     # 2) Baixar, ler e indexar cada edição
+    interrompido = False
     for i, (data, url) in enumerate(novos, 1):
         if (time.time() - inicio) / 60 > args.limite_minutos:
             log("Tempo-limite atingido: salvando progresso. Rode de novo para continuar.")
+            interrompido = True
             break
         ja = con.execute("SELECT id FROM edicoes WHERE url_original=?", (url,)).fetchone()
         if ja:  # ficou pela metade numa execução anterior: refaz
@@ -274,6 +276,11 @@ def main():
     con.execute("INSERT INTO busca(busca) VALUES('optimize')")
     con.commit()
     con.execute("VACUUM")
+    # Ano encerrado e totalmente processado: marca como completo (o robô não volta nele)
+    if not interrompido and ano < hoje.year and links:
+        marca = pasta / f"completo-{ano}.txt"
+        marca.write_text(f"{len(links)} edições processadas em {dt.datetime.now():%d/%m/%Y %H:%M}\n")
+        pendentes_envio.append(marca)
     salvar_e_enviar(final=True)
     con.close()
     ok = sum(1 for v in manifesto.values() if v.get("status") == "ok")

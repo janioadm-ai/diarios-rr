@@ -1,0 +1,57 @@
+# Monta sozinho o acervo dos anos anteriores (1998 até o ano passado), sem ninguém clicar.
+# A cada 6 horas pega até 2 anos ainda não concluídos, do mais recente para o mais antigo.
+# Um ano concluído ganha o arquivo "completo-AAAA.txt" no acervo e não é mais revisitado.
+name: Acervo automático (anos anteriores)
+
+on:
+  schedule:
+    - cron: "23 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: acervo-automatico
+  cancel-in-progress: false
+
+jobs:
+  pendentes:
+    runs-on: ubuntu-latest
+    outputs:
+      lista: ${{ steps.calc.outputs.lista }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - id: calc
+        run: |
+          atual=$(TZ=America/Boa_Vista date +%Y)
+          lista=""; n=0
+          for ((a=atual-1; a>=1998 && n<2; a--)); do
+            if gh release view "acervo-$a" --json assets -q '.assets[].name' 2>/dev/null | grep -qx "completo-$a.txt"; then
+              continue
+            fi
+            lista="$lista\"$a\","; n=$((n+1))
+          done
+          echo "lista=[${lista%,}]" >> "$GITHUB_OUTPUT"
+          echo "Anos desta rodada: [${lista%,}]"
+
+  processar:
+    needs: pendentes
+    if: needs.pendentes.outputs.lista != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        ano: ${{ fromJson(needs.pendentes.outputs.lista) }}
+    uses: ./.github/workflows/_processar.yml
+    with:
+      ano: ${{ matrix.ano }}
+
+  publicar:
+    needs: processar
+    if: always() && needs.processar.result != 'skipped'
+    uses: ./.github/workflows/_publicar.yml
+    secrets: inherit
