@@ -1,0 +1,43 @@
+# Bloco reutilizável: processa UM ano (baixa, faz OCR, indexa e guarda no release acervo-AAAA).
+# Não precisa rodar este arquivo diretamente: os fluxos "Atualização diária" e "Montar acervo" o chamam.
+name: _processar-ano
+
+on:
+  workflow_call:
+    inputs:
+      ano:
+        type: string
+        required: true
+
+jobs:
+  processar:
+    name: Ano ${{ inputs.ano }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    concurrency:
+      group: ano-${{ inputs.ano }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ANO: ${{ inputs.ano }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar OCR (Tesseract em português)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q tesseract-ocr tesseract-ocr-por ghostscript
+          pip install -q -r requirements.txt
+
+      - name: Recuperar o banco do ano (se já existir)
+        run: |
+          mkdir -p trabalho/$ANO
+          gh release download acervo-$ANO -p "doe-$ANO.sqlite" -p "manifesto-$ANO.json" -D trabalho/$ANO || echo "Ano novo: começando do zero."
+
+      - name: Coletar, ler (OCR) e indexar
+        run: python scripts/processar_ano.py $ANO --enviar --limite-minutos 320
