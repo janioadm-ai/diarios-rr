@@ -28,7 +28,17 @@ def corrigir_worker(caminho: Path):
             '&&i.response.byteLength>n-r+1)return i.response.slice(r,n+1);return i.response}')
     if antigo not in js:
         raise SystemExit("Biblioteca sql.js-httpvfs mudou: revise corrigir_worker().")
-    caminho.write_text(js.replace(antigo, novo, 1), encoding="utf-8")
+    js = js.replace(antigo, novo, 1)
+    # A leitura antecipada (read-ahead) pode atravessar a divisa entre dois pedaços do banco;
+    # o servidor devolve só até o fim do pedaço e a página pedida fica faltando ("doXHR failed").
+    # Plano B: se a página não veio, busca exatamente aquela página.
+    antigo2 = 'if(void 0===this.chunks[e])throw new Error("doXHR failed (bug)!");'
+    novo2 = ('if(void 0===this.chunks[e]){const s2=this.doXHR(e*this.chunkSize,'
+             'Math.min((e+1)*this.chunkSize-1,this.length-1));this.chunks[e]=new Uint8Array(s2,0,s2.byteLength)}'
+             + antigo2)
+    if antigo2 not in js:
+        raise SystemExit("Biblioteca sql.js-httpvfs mudou: revise corrigir_worker().")
+    caminho.write_text(js.replace(antigo2, novo2, 1), encoding="utf-8")
 
 
 def main():
@@ -62,6 +72,9 @@ def main():
         ed, pg, d1, d2, ocr = con.execute(
             "SELECT COUNT(*), COALESCE(SUM(paginas),0), MIN(data), MAX(data), "
             "COALESCE(SUM(ocr),0) FROM edicoes").fetchone()
+        # Se a numeração interna das páginas segue a ordem das datas, o site ordena por ela (bem mais rápido)
+        inversoes = con.execute("SELECT COUNT(*) FROM meta a JOIN meta b ON b.id = a.id + 1 "
+                                "WHERE b.data < a.data").fetchone()[0]
         con.close()
         if not ed:
             continue
@@ -84,7 +97,7 @@ def main():
                "urlPrefix": f"{versao}/p.", "suffixLength": 3}  # relativo ao config.json
         (saida / "db" / ano / "config.json").write_text(json.dumps(cfg))
         anos.append({"ano": int(ano), "edicoes": ed, "paginas": pg, "inicio": d1,
-                     "fim": d2, "com_ocr": ocr, "mb": round(len(dados) / 1e6, 1)})
+                     "fim": d2, "com_ocr": ocr, "ordem_por_id": inversoes == 0, "mb": round(len(dados) / 1e6, 1)})
         print(f"{ano}: {ed} edições, {pg} páginas, {len(dados)/1e6:.0f} MB em {n} pedaço(s)")
 
     anos.sort(key=lambda x: -x["ano"])

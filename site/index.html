@@ -163,31 +163,53 @@ function expressao(texto, modo){
   return e;
 }
 
-function filtrosSQL(f){
-  const w = ["m.data BETWEEN ? AND ?"], p = [f.de, f.ate];
+
+function infoAno(ano){ return ANOS.find(a => a.ano === ano) || {}; }
+
+// Consulta em 2 etapas: (1) acha só os números das páginas, já ordenados; (2) monta o trecho
+// destacado apenas das 25 páginas exibidas. Evita baixar o texto de todas as ocorrências.
+async function consultarAno(ano, f, offset){
+  const db = (await banco(ano)).db;
+  const w = [], p = [];
+  if(f.de > `${ano}-01-01` || f.ate < `${ano}-12-31`){ w.push("m.data BETWEEN ? AND ?"); p.push(f.de, f.ate); }
   for(const [col, val] of [["areas", f.area], ["orgaos", f.orgao], ["categorias", f.categoria], ["tipos", f.tipo]]){
     if(val){ w.push(`m.${col} LIKE ?`); p.push(`%|${val}|%`); }
   }
-  return {w: w.join(" AND "), p};
-}
-
-async function consultarAno(ano, f, offset){
-  const db = (await banco(ano)).db;
-  const {w, p} = filtrosSQL(f);
   const cols = `m.id, m.data, m.pagina, m.orgaos, m.areas, m.categorias, m.tipos,
      e.edicao, e.paginas AS total, e.url_original, e.url_copia, e.ocr`;
+  const porId = infoAno(ano).ordem_por_id === true;
+  const desc = f.ordem !== "antigos";
   if(f.expr){
-    const ordem = f.ordem === "relevancia" ? "bm25(busca)" :
-                  f.ordem === "antigos" ? "m.data ASC, m.id ASC" : "m.data DESC, m.id DESC";
-    return db.query(`SELECT ${cols}, snippet(busca, 0, '${MARCA_A}', '${MARCA_B}', ' … ', 30) AS trecho
+    let ordem, precisaMeta = w.length > 0;
+    if(f.ordem === "relevancia") ordem = "bm25(busca)";
+    else if(porId) ordem = `busca.rowid ${desc ? "DESC" : "ASC"}`;
+    else { ordem = `m.data ${desc ? "DESC" : "ASC"}, m.id ${desc ? "DESC" : "ASC"}`; precisaMeta = true; }
+    const ids = (await db.query(`SELECT busca.rowid AS id FROM busca ${precisaMeta ? "JOIN meta m ON m.id = busca.rowid" : ""}
+      WHERE busca MATCH ? ${w.length ? "AND " + w.join(" AND ") : ""} ORDER BY ${ordem} LIMIT ${POR_VEZ} OFFSET ${offset}`,
+      [f.expr, ...p])).map(r => r.id);
+    if(!ids.length) return [];
+    const linhas = await db.query(`SELECT ${cols}, snippet(busca, 0, '${MARCA_A}', '${MARCA_B}', ' … ', 30) AS trecho
       FROM busca JOIN meta m ON m.id = busca.rowid JOIN edicoes e ON e.id = m.edicao_id
-      WHERE busca MATCH ? AND ${w} ORDER BY ${ordem} LIMIT ${POR_VEZ} OFFSET ${offset}`,
-      [f.expr, ...p]);
+      WHERE busca MATCH ? AND busca.rowid IN (${ids.map(Number).join(",")})`, [f.expr]);
+    const pos = new Map(ids.map((id, i) => [id, i]));
+    return linhas.sort((a, b) => pos.get(a.id) - pos.get(b.id));
   }
-  const ordem = f.ordem === "antigos" ? "m.data ASC, m.id ASC" : "m.data DESC, m.id DESC";
-  return db.query(`SELECT ${cols}, substr(c.texto, 1, 420) AS trecho
+  const ordem = `m.data ${desc ? "DESC" : "ASC"}, m.id ${desc ? "DESC" : "ASC"}`;
+  const ids = (await db.query(`SELECT m.id FROM meta m ${w.length ? "WHERE " + w.join(" AND ") : ""}
+    ORDER BY ${ordem} LIMIT ${POR_VEZ} OFFSET ${offset}`, p)).map(r => r.id);
+  if(!ids.length) return [];
+  const linhas = await db.query(`SELECT ${cols}, substr(c.texto, 1, 420) AS trecho
     FROM meta m JOIN edicoes e ON e.id = m.edicao_id JOIN conteudo c ON c.id = m.id
-    WHERE ${w} ORDER BY ${ordem} LIMIT ${POR_VEZ} OFFSET ${offset}`, p);
+    WHERE m.id IN (${ids.map(Number).join(",")})`, []);
+  const pos = new Map(ids.map((id, i) => [id, i]));
+  return linhas.sort((a, b) => pos.get(a.id) - pos.get(b.id));
+}
+
+// Busca antecipada: enquanto mostra um ano, já consulta os próximos em paralelo
+function pedir(s, ano, offset){
+  const k = ano + ":" + offset;
+  if(!s.cache.has(k)) s.cache.set(k, consultarAno(ano, s.f, offset));
+  return s.cache.get(k);
 }
 
 function chips(r){
@@ -234,8 +256,9 @@ async function continuar(){
   while(novos < POR_VEZ && s.i < s.fila.length){
     const ano = s.fila[s.i];
     $("#resumo").innerHTML = `<span>${s.total} resultado(s) carregados · consultando ${ano}…</span>`;
+    for(let j = 1; j <= 2 && s.i + j < s.fila.length; j++) pedir(s, s.fila[s.i + j], 0);
     let linhas;
-    try { linhas = await consultarAno(ano, s.f, s.offset); }
+    try { linhas = await pedir(s, ano, s.offset); }
     catch(e){
       console.error(e);
       const msg = String(e.message || e);
@@ -268,7 +291,7 @@ function pesquisar(ev){
   let fila = ANOS.map(a => a.ano).filter(a => a >= a1 && a <= a2);
   if(f.ordem === "antigos") fila.sort((a,b) => a-b); else fila.sort((a,b) => b-a);
   $("#resultados").innerHTML = "";
-  estado = {f, fila, i: 0, offset: 0, total: 0};
+  estado = {f, fila, i: 0, offset: 0, total: 0, cache: new Map()};
   const params = new URLSearchParams({q: $("#q").value, area: f.area, orgao: f.orgao, categoria: f.categoria,
     tipo: f.tipo, de: $("#de").value, ate: $("#ate").value, modo: $("#modo").value, ordem: f.ordem});
   history.replaceState(null, "", "?" + params);
