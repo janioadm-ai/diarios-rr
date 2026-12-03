@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DOE-RR Digital · Pesquisa documental</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,300;0,400;0,500;0,700;0,900;1,300&display=swap" rel="stylesheet">
+<style>
+  :root{--azul:#1a73e8;--azul-esc:#1557b0;--borda:#dadce0;--texto:#202124;--suave:#5f6368;--fundo:#fff;--chip:#f1f3f4;--mark:#fde68a}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:Roboto,Arial,sans-serif;color:var(--texto);background:var(--fundo)}
+  header{display:flex;justify-content:flex-end;align-items:center;gap:12px;padding:10px 20px;font-size:13px;color:var(--suave);min-height:40px}
+  header a{color:var(--azul);text-decoration:none}
+  main{max-width:1040px;margin:0 auto;padding:0 20px 60px}
+  /* Faixa com as cores da bandeira de Roraima */
+  .faixa{height:6px;background:linear-gradient(90deg,#0b4ea2 0 30%,#ffffff 30% 34%,#138a3e 34% 62%,#f4c20d 62% 84%,#d62b2b 84% 100%)}
+  .marca{text-align:center;margin:18px 0 26px}
+  .logo{margin:0;font-size:clamp(40px,7vw,68px);line-height:1.05;letter-spacing:-1.5px;font-weight:900;display:inline-flex;align-items:baseline;gap:.22em}
+  .logo .doe{background:linear-gradient(135deg,#0a2f6b 0%,#0b4ea2 55%,#1a73e8 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .logo .dig{font-weight:300;font-style:italic;letter-spacing:-.5px;background:linear-gradient(135deg,#0e7a35 0%,#138a3e 45%,#3fb950 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .linhas{display:flex;justify-content:center;gap:6px;margin:12px auto 10px}
+  .linhas span{height:4px;border-radius:4px}
+  .linhas span:nth-child(1){width:64px;background:#0b4ea2}
+  .linhas span:nth-child(2){width:40px;background:#138a3e}
+  .linhas span:nth-child(3){width:22px;background:#f4c20d}
+  .linhas span:nth-child(4){width:10px;background:#d62b2b}
+  .subtitulo{margin:0;font-size:13px;letter-spacing:2.4px;text-transform:uppercase;color:var(--suave)}
+  .subtitulo b{color:#0b4ea2;font-weight:500}
+  .busca{display:flex;align-items:center;border:1px solid var(--borda);border-radius:28px;padding:6px 6px 6px 18px;box-shadow:0 1px 6px rgba(32,33,36,.12);max-width:660px;margin:0 auto 22px}
+  .busca:focus-within{box-shadow:0 1px 8px rgba(26,115,232,.35)}
+  .busca svg{flex:none;color:var(--suave)}
+  .busca input{flex:1;border:0;outline:0;font:inherit;font-size:16px;padding:10px 12px;background:transparent;min-width:0}
+  .busca button{border:0;background:var(--azul);color:#fff;font:500 15px Roboto,sans-serif;padding:12px 22px;border-radius:22px;cursor:pointer}
+  .busca button:hover{background:var(--azul-esc)}
+  .filtros{display:grid;grid-template-columns:repeat(6,1fr);gap:12px 14px}
+  .filtros label{display:flex;flex-direction:column;font-size:12.5px;color:var(--texto);gap:4px}
+  .filtros select,.filtros input{font:inherit;font-size:14px;padding:8px 10px;border:1px solid var(--borda);border-radius:6px;background:#fff;color:var(--texto);width:100%}
+  .nota{font-size:12px;color:var(--suave);margin:12px 0 4px}
+  .resumo{font-size:13px;color:var(--suave);margin:22px 0 8px;display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .res{border-top:1px solid #eee;padding:16px 2px}
+  .res .cab{font-size:13px;color:var(--suave);display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+  .res .cab b{color:var(--texto);font-weight:500;font-size:15px}
+  .res .trecho{margin:8px 0;font-size:14.5px;line-height:1.55;white-space:pre-line;overflow-wrap:anywhere}
+  mark{background:var(--mark);padding:0 1px;border-radius:2px}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+  .chip{background:var(--chip);border-radius:12px;padding:2px 10px;font-size:12px;color:#3c4043}
+  .chip.ocr{background:#fef3c7;color:#92400e}
+  .acoes{display:flex;gap:16px;flex-wrap:wrap;font-size:13.5px}
+  .acoes a,.acoes button{color:var(--azul);text-decoration:none;background:none;border:0;padding:0;font:inherit;cursor:pointer}
+  .acoes a:hover,.acoes button:hover{text-decoration:underline}
+  .completo{background:#f8f9fa;border:1px solid #eee;border-radius:8px;padding:14px;margin-top:10px;font-size:13.5px;line-height:1.5;white-space:pre-wrap;max-height:420px;overflow:auto}
+  .mais{display:block;margin:24px auto;border:1px solid var(--borda);background:#fff;color:var(--azul);font:500 14px Roboto,sans-serif;padding:10px 26px;border-radius:20px;cursor:pointer}
+  .mais[hidden]{display:none}
+  .vazio,.erro{text-align:center;color:var(--suave);padding:40px 0;font-size:14px}
+  .erro{color:#b3261e}
+  .acervo{font-size:12px;color:var(--suave);text-align:center;margin-top:40px}
+  @media(max-width:820px){.filtros{grid-template-columns:repeat(2,1fr)}}
+</style>
+</head>
+<body>
+<div class="faixa"></div>
+<header><span id="usuario"></span></header>
+<main>
+  <div class="marca">
+    <h1 class="logo"><span class="doe">DOE-RR</span><span class="dig">Digital</span></h1>
+    <div class="linhas" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
+    <p class="subtitulo">Diário Oficial do Estado de Roraima · <b>Pesquisa documental</b></p>
+  </div>
+
+  <form id="form" class="busca" autocomplete="off">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+    <input id="q" type="search" placeholder="Pesquise nomes, leis, processos, órgãos ou palavras...">
+    <button type="submit">Pesquisar</button>
+  </form>
+
+  <div class="filtros">
+    <label>Área (menção)<select id="area"><option value="">Todas</option></select></label>
+    <label>Órgão (menção)<select id="orgao"><option value="">Todos</option></select></label>
+    <label>Categoria<select id="categoria"><option value="">Todas</option></select></label>
+    <label>Tipo de ato<select id="tipo"><option value="">Todos</option></select></label>
+    <label>De<input id="de" type="date"></label>
+    <label>Até<input id="ate" type="date"></label>
+    <label>Correspondência<select id="modo">
+      <option value="todas">Todas as palavras</option>
+      <option value="qualquer">Qualquer palavra</option>
+      <option value="exata">Frase exata</option>
+    </select></label>
+    <label>Ordenação<select id="ordem">
+      <option value="recentes">Mais recentes</option>
+      <option value="antigos">Mais antigos</option>
+      <option value="relevancia">Mais relevantes (por ano)</option>
+    </select></label>
+  </div>
+  <p class="nota">Os filtros classificatórios são estimativas; use "Todas" para conferir ocorrências não classificadas.
+    Dicas: <b>-palavra</b> exclui um termo; <b>palav*</b> busca pelo começo da palavra; acentos são ignorados.</p>
+
+  <div id="resumo" class="resumo"></div>
+  <div id="resultados"></div>
+  <button id="mais" class="mais" hidden>Carregar mais resultados</button>
+  <p id="acervo" class="acervo"></p>
+</main>
+
+<script src="lib/index.js"></script>
+<script>
+const $ = s => document.querySelector(s);
+const POR_VEZ = 25;
+const MARCA_A = "\u0002", MARCA_B = "\u0003";
+let ANOS = [], bancos = {}, estado = null;
+
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const dataBR = d => d ? `${d.slice(8,10)}/${d.slice(5,7)}/${d.slice(0,4)}` : "";
+const absoluta = p => new URL(p, location.href).href;
+
+function banco(ano){
+  if(!bancos[ano]){
+    bancos[ano] = createDbWorker(
+      [{from:"jsonconfig", configUrl: absoluta(`db/${ano}/config.json`)}],
+      absoluta("lib/sqlite.worker.js"), absoluta("lib/sql-wasm.wasm"), 300*1024*1024);
+  }
+  return bancos[ano];
+}
+
+// Monta a expressão de busca do SQLite (FTS5) a partir do que a pessoa digitou
+function expressao(texto, modo){
+  texto = texto.trim();
+  if(!texto) return "";
+  const limpa = t => t.replace(/"/g, "").trim();
+  if(modo === "exata") return `"${limpa(texto)}"`;
+  const partes = texto.match(/-?"[^"]+"|\S+/g) || [];
+  const pos = [], neg = [];
+  for(let p of partes){
+    const negativo = p.startsWith("-") && p.length > 1;
+    if(negativo) p = p.slice(1);
+    const prefixo = p.endsWith("*");
+    p = limpa(p.replace(/\*$/, ""));
+    if(!p) continue;
+    const termo = `"${p}"` + (prefixo ? "*" : "");
+    (negativo ? neg : pos).push(termo);
+  }
+  if(!pos.length) return "";
+  let e = pos.join(modo === "qualquer" ? " OR " : " AND ");
+  if(neg.length) e = `(${e}) NOT (${neg.join(" OR ")})`;
+  return e;
+}
+
+function filtrosSQL(f){
+  const w = ["m.data BETWEEN ? AND ?"], p = [f.de, f.ate];
+  for(const [col, val] of [["areas", f.area], ["orgaos", f.orgao], ["categorias", f.categoria], ["tipos", f.tipo]]){
+    if(val){ w.push(`m.${col} LIKE ?`); p.push(`%|${val}|%`); }
+  }
+  return {w: w.join(" AND "), p};
+}
+
+async function consultarAno(ano, f, offset){
+  const db = (await banco(ano)).db;
+  const {w, p} = filtrosSQL(f);
+  const cols = `m.id, m.data, m.pagina, m.orgaos, m.areas, m.categorias, m.tipos,
+     e.edicao, e.paginas AS total, e.url_original, e.url_copia, e.ocr`;
+  if(f.expr){
+    const ordem = f.ordem === "relevancia" ? "bm25(busca)" :
+                  f.ordem === "antigos" ? "m.data ASC, m.id ASC" : "m.data DESC, m.id DESC";
+    return db.query(`SELECT ${cols}, snippet(busca, 0, '${MARCA_A}', '${MARCA_B}', ' … ', 30) AS trecho
+      FROM busca JOIN meta m ON m.id = busca.rowid JOIN edicoes e ON e.id = m.edicao_id
+      WHERE busca MATCH ? AND ${w} ORDER BY ${ordem} LIMIT ${POR_VEZ} OFFSET ${offset}`,
+      [f.expr, ...p]);
+  }
+  const ordem = f.ordem === "antigos" ? "m.data ASC, m.id ASC" : "m.data DESC, m.id DESC";
+  return db.query(`SELECT ${cols}, substr(c.texto, 1, 420) AS trecho
+    FROM meta m JOIN edicoes e ON e.id = m.edicao_id JOIN conteudo c ON c.id = m.id
+    WHERE ${w} ORDER BY ${ordem} LIMIT ${POR_VEZ} OFFSET ${offset}`, p);
+}
+
+function chips(r){
+  const out = [];
+  for(const campo of ["tipos","orgaos","areas","categorias"])
+    (r[campo] || "").split("|").filter(Boolean).slice(0, 4).forEach(t => out.push(`<span class="chip">${esc(t)}</span>`));
+  if(r.ocr) out.push(`<span class="chip ocr" title="Texto lido de imagem: pode conter pequenos erros">OCR</span>`);
+  return out.join("");
+}
+
+function desenhar(r, ano){
+  const div = document.createElement("div");
+  div.className = "res";
+  const trecho = esc(r.trecho).replaceAll(MARCA_A, "<mark>").replaceAll(MARCA_B, "</mark>").replace(/\n{2,}/g, "\n");
+  const ed = r.edicao ? `DOE nº ${esc(r.edicao)}` : "Diário Oficial";
+  div.innerHTML = `
+    <div class="cab"><b>${ed} — ${dataBR(r.data)}</b><span>Página ${r.pagina} de ${r.total}</span></div>
+    <div class="trecho">${trecho}</div>
+    <div class="chips">${chips(r)}</div>
+    <div class="acoes">
+      <a href="${esc(r.url_original)}#page=${r.pagina}" target="_blank" rel="noopener">Abrir o original na página ${r.pagina}</a>
+      ${r.url_copia ? `<a href="${esc(r.url_copia)}" target="_blank" rel="noopener">Cópia de segurança</a>` : ""}
+      <button type="button" data-ver>Ver texto completo da página</button>
+    </div>`;
+  div.querySelector("[data-ver]").onclick = async (ev) => {
+    const ja = div.querySelector(".completo");
+    if(ja){ ja.remove(); ev.target.textContent = "Ver texto completo da página"; return; }
+    ev.target.textContent = "Carregando…";
+    const db = (await banco(ano)).db;
+    const [l] = await db.query("SELECT texto FROM conteudo WHERE id = ?", [r.id]);
+    const box = document.createElement("div");
+    box.className = "completo";
+    box.textContent = l ? l.texto : "(sem texto)";
+    div.appendChild(box);
+    ev.target.textContent = "Ocultar texto";
+  };
+  $("#resultados").appendChild(div);
+}
+
+async function continuar(){
+  const s = estado, meu = s;
+  $("#mais").hidden = true;
+  let novos = 0;
+  while(novos < POR_VEZ && s.i < s.fila.length){
+    const ano = s.fila[s.i];
+    $("#resumo").innerHTML = `<span>${s.total} resultado(s) carregados · consultando ${ano}…</span>`;
+    let linhas;
+    try { linhas = await consultarAno(ano, s.f, s.offset); }
+    catch(e){
+      console.error(e);
+      const msg = String(e.message || e);
+      $("#resultados").insertAdjacentHTML("beforeend", `<div class="erro">Erro ao consultar ${ano}: ${esc(msg.includes("fts5") ? "a expressão de busca não é válida" : msg)}</div>`);
+      s.i++; s.offset = 0; continue;
+    }
+    if(estado !== meu) return; // nova pesquisa começou
+    linhas.forEach(r => desenhar(r, ano));
+    novos += linhas.length; s.total += linhas.length;
+    if(linhas.length < POR_VEZ){ s.i++; s.offset = 0; } else { s.offset += POR_VEZ; }
+  }
+  const acabou = s.i >= s.fila.length;
+  $("#resumo").innerHTML = `<span>${s.total} resultado(s)${acabou ? "" : " até agora"}</span><span>${s.fila.length} ano(s) no período</span>`;
+  if(!s.total) $("#resultados").innerHTML = `<div class="vazio">Nada encontrado. Tente outras palavras, "Qualquer palavra" ou um período maior.</div>`;
+  $("#mais").hidden = acabou;
+}
+
+function pesquisar(ev){
+  ev && ev.preventDefault();
+  const f = {
+    expr: expressao($("#q").value, $("#modo").value),
+    area: $("#area").value, orgao: $("#orgao").value, categoria: $("#categoria").value, tipo: $("#tipo").value,
+    de: $("#de").value || "1900-01-01", ate: $("#ate").value || "2999-12-31", ordem: $("#ordem").value
+  };
+  if(!f.expr && !f.area && !f.orgao && !f.categoria && !f.tipo && !$("#de").value){
+    $("#resultados").innerHTML = `<div class="vazio">Digite um termo ou escolha ao menos um filtro.</div>`;
+    return;
+  }
+  const a1 = +f.de.slice(0,4), a2 = +f.ate.slice(0,4);
+  let fila = ANOS.map(a => a.ano).filter(a => a >= a1 && a <= a2);
+  if(f.ordem === "antigos") fila.sort((a,b) => a-b); else fila.sort((a,b) => b-a);
+  $("#resultados").innerHTML = "";
+  estado = {f, fila, i: 0, offset: 0, total: 0};
+  const params = new URLSearchParams({q: $("#q").value, area: f.area, orgao: f.orgao, categoria: f.categoria,
+    tipo: f.tipo, de: $("#de").value, ate: $("#ate").value, modo: $("#modo").value, ordem: f.ordem});
+  history.replaceState(null, "", "?" + params);
+  continuar();
+}
+
+function preencher(id, obj){
+  const sel = $("#" + id);
+  Object.keys(obj || {}).filter(k => !k.startsWith("_")).sort((a,b) => a.localeCompare(b, "pt-BR"))
+    .forEach(k => sel.insertAdjacentHTML("beforeend", `<option>${esc(k)}</option>`));
+}
+
+(async function iniciar(){
+  try{
+    const [anos, cl] = await Promise.all([fetch("anos.json").then(r => r.json()), fetch("classificacao.json").then(r => r.json())]);
+    ANOS = anos;
+    preencher("area", cl.areas); preencher("orgao", cl.orgaos); preencher("categoria", cl.categorias); preencher("tipo", cl.tipos);
+    if(ANOS.length){
+      const ini = ANOS[ANOS.length-1].inicio, fim = ANOS[0].fim;
+      $("#de").min = ini; $("#ate").max = fim;
+      const ed = ANOS.reduce((s,a) => s + a.edicoes, 0), pg = ANOS.reduce((s,a) => s + a.paginas, 0);
+      $("#acervo").textContent = `Acervo: ${ed.toLocaleString("pt-BR")} edições · ${pg.toLocaleString("pt-BR")} páginas · de ${dataBR(ini)} a ${dataBR(fim)}. Atualização automática diária.`;
+    } else {
+      $("#acervo").textContent = "O acervo ainda está sendo montado. Volte mais tarde.";
+    }
+    const u = new URLSearchParams(location.search);
+    for(const k of ["q","area","orgao","categoria","tipo","de","ate","modo","ordem"]) if(u.get(k)) $("#" + k).value = u.get(k);
+    if(u.get("q") || u.get("orgao") || u.get("tipo")) pesquisar();
+  }catch(e){
+    $("#resultados").innerHTML = `<div class="erro">Não consegui carregar o acervo (${esc(e.message)}).</div>`;
+  }
+  // Mostra quem está logado quando o site estiver protegido pelo Cloudflare Access
+  fetch("/cdn-cgi/access/get-identity").then(r => r.ok ? r.json() : null).then(id => {
+    if(id && id.email) $("#usuario").innerHTML = `${esc(id.email)} · <a href="/cdn-cgi/access/logout">Sair</a>`;
+  }).catch(() => {});
+})();
+
+$("#form").addEventListener("submit", pesquisar);
+$("#mais").addEventListener("click", continuar);
+["area","orgao","categoria","tipo","ordem","modo"].forEach(id => $("#" + id).addEventListener("change", () => { if(estado) pesquisar(); }));
+</script>
+</body>
+</html>
