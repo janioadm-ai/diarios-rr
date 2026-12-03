@@ -28,6 +28,8 @@ from comum import BASE_URL, Classificador, abrir_banco, achar_edicao  # noqa: E4
 CABECALHOS = {"User-Agent": "Mozilla/5.0 (pesquisa-doe-rr; coleta educada, 1 req/s)"}
 PAUSA = float(os.environ.get("DOE_PAUSA", "1.2"))
 RX_PDF = re.compile(r"""["'(]?([^"'()<>\s]*_edicoes/[^"'()<>\s]+?\.pdf)""", re.I)
+# Formato atual do site (2026): cada edição é um formulário com <input name="doe" value="AAAA/MM/doe-AAAAMMDD.pdf">
+RX_DOE_FORM = re.compile(r"""name=["']doe["'][^>]*?value=["']([^"']+?\.pdf)["']|value=["']([^"']+?\.pdf)["'][^>]*?name=["']doe["']""", re.I)
 RX_DATA_ARQ = re.compile(r"(\d{4})(\d{2})(\d{2})")
 
 
@@ -59,10 +61,18 @@ def baixar(sessao, url, destino=None, tentativas=4):
 
 
 def listar_pdfs_do_mes(sessao, ano, mes):
-    url = f"{BASE_URL}/app/_visualizar-mes/?ano={ano}&mes={mes:02d}"
-    html = baixar(sessao, url) or ""
+    url = f"{BASE_URL}/_visualizar-mes/?ano={ano}&mes={mes:02d}"
+    html = baixar(sessao, url)
+    if html is None:
+        log(f"  página do mês não encontrada (404): {url}")
+        html = ""
     time.sleep(PAUSA)
     achados = []
+    for m in RX_DOE_FORM.finditer(html):
+        caminho = (m.group(1) or m.group(2)).lstrip("/")
+        absoluta = f"{BASE_URL}/_edicoes/{caminho}"
+        if absoluta not in achados:
+            achados.append(absoluta)
     for m in RX_PDF.finditer(html):
         absoluta = urljoin(url, m.group(1).replace("\\/", "/"))
         if absoluta not in achados:
@@ -75,7 +85,7 @@ def adivinhar_pdfs_do_mes(sessao, ano, mes):
     achados = []
     dia = dt.date(ano, mes, 1)
     while dia.month == mes and dia <= dt.date.today():
-        url = f"{BASE_URL}/app/_edicoes/{ano}/{mes:02d}/doe-{dia:%Y%m%d}.pdf"
+        url = f"{BASE_URL}/_edicoes/{ano}/{mes:02d}/doe-{dia:%Y%m%d}.pdf"
         r = sessao.head(url, timeout=60, allow_redirects=True)
         if r.status_code == 200 and "pdf" in r.headers.get("content-type", "").lower():
             achados.append(url)
