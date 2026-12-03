@@ -42,6 +42,16 @@ jobs:
           done
           ls -R bancos || true
 
+      - name: Listar os PDFs anuais (para o botão de download)
+        run: |
+          mkdir -p bancos; : > bancos/downloads.jsonl
+          for tag in $(gh release list --limit 300 --json tagName -q '.[].tagName' | grep '^acervo-'); do
+            gh api "repos/${{ github.repository }}/releases/tags/$tag" -q \
+              '.assets[] | select(.name|startswith("Diarios-")) | {ano:("'"${tag#acervo-}"'"|tonumber), nome:.name, url:.browser_download_url, mb:((.size/1048576)|floor), atualizado:.updated_at}' \
+              >> bancos/downloads.jsonl || true
+          done
+          python3 -c "import json;l=[json.loads(x) for x in open('bancos/downloads.jsonl') if x.strip()];json.dump(sorted(l,key=lambda d:(-d['ano'],d['nome'])),open('bancos/downloads.json','w'));print(len(l),'PDF(s) anual(is)')"
+
       - name: Montar o site
         run: |
           if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then LIMITE=0; else LIMITE=900; fi

@@ -11,6 +11,11 @@ on:
       ano:
         description: "Ano a consolidar (ex.: 2000)"
         required: true
+  workflow_call:
+    inputs:
+      ano:
+        type: string
+        required: true
 
 permissions:
   contents: write
@@ -19,6 +24,9 @@ jobs:
   consolidar:
     runs-on: ubuntu-latest
     timeout-minutes: 300
+    concurrency:
+      group: consolidar-${{ inputs.ano || 'mensal' }}
+      cancel-in-progress: false
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -50,3 +58,8 @@ jobs:
       - name: Guardar no acervo
         run: |
           gh release upload acervo-$ANO --clobber $(cat trabalho/$ANO/consolidados.txt)
+          # apaga volumes antigos que não fazem mais parte (ex.: o ano cresceu e virou vol1/vol2)
+          novos=$(xargs -n1 basename < trabalho/$ANO/consolidados.txt)
+          for a in $(gh release view acervo-$ANO --json assets -q '.assets[].name' | grep "^Diarios-$ANO"); do
+            echo "$novos" | grep -qx "$a" || gh release delete-asset acervo-$ANO "$a" -y
+          done

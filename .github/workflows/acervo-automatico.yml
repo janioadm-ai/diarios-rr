@@ -50,8 +50,19 @@ jobs:
     with:
       ano: ${{ matrix.ano }}
 
+  consolidar:
+    needs: [pendentes, processar]
+    if: always() && needs.pendentes.outputs.lista != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        ano: ${{ fromJson(needs.pendentes.outputs.lista) }}
+    uses: ./.github/workflows/consolidar.yml
+    with:
+      ano: ${{ matrix.ano }}
+
   publicar:
-    needs: processar
+    needs: [processar, consolidar]
     if: always() && needs.processar.result != 'skipped'
     uses: ./.github/workflows/_publicar.yml
     secrets: inherit

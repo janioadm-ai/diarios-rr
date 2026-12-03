@@ -49,6 +49,8 @@ def main():
         shutil.copy(Path(a.lib) / f, saida / "lib" / f)
     corrigir_worker(saida / "lib" / "sqlite.worker.js")
     shutil.copy(RAIZ / "config" / "classificacao.json", saida / "classificacao.json")
+    dl = Path(a.bancos) / "downloads.json"
+    (saida / "downloads.json").write_text(dl.read_text() if dl.exists() else "[]")
 
     anos = []
     usado_mb = 0.0
@@ -91,6 +93,7 @@ def main():
     # cabeçalhos do Cloudflare Pages: configs nunca em cache, pedaços em cache longo
     (saida / "_headers").write_text(
         "/anos.json\n  Cache-Control: no-cache\n"
+        "/downloads.json\n  Cache-Control: no-cache\n"
         "/db/*/config.json\n  Cache-Control: no-cache\n"
         "/db/*/*/*\n  Cache-Control: public, max-age=31536000, immutable\n")
     (saida / ".nojekyll").write_text("")

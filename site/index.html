@@ -52,6 +52,15 @@
   .acoes a:hover,.acoes button:hover{text-decoration:underline}
   .completo{background:#f8f9fa;border:1px solid #eee;border-radius:8px;padding:14px;margin-top:10px;font-size:13.5px;line-height:1.5;white-space:pre-wrap;max-height:420px;overflow:auto}
   .mais{display:block;margin:24px auto;border:1px solid var(--borda);background:#fff;color:var(--azul);font:500 14px Roboto,sans-serif;padding:10px 26px;border-radius:20px;cursor:pointer}
+  .baixar{margin:26px 0 6px;border:1px solid var(--borda);border-radius:12px;padding:16px 18px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;background:linear-gradient(90deg,#f5f9ff,#f6fbf7)}
+  .baixar .tit{display:flex;align-items:center;gap:10px;font-weight:500;font-size:15px;color:#0b4ea2;flex:1 1 260px}
+  .baixar .tit small{display:block;font-weight:400;color:var(--suave);font-size:12.5px}
+  .baixar select{font:inherit;font-size:14px;padding:9px 10px;border:1px solid var(--borda);border-radius:8px;background:#fff;min-width:120px}
+  .baixar .vols{display:flex;flex-wrap:wrap;gap:8px}
+  .baixar a.btn{display:inline-flex;align-items:center;gap:8px;background:#138a3e;color:#fff;text-decoration:none;font-weight:500;font-size:14px;padding:10px 16px;border-radius:22px}
+  .baixar a.btn:hover{background:#0e7a35}
+  .baixar[hidden]{display:none}
+  .baixar .aviso{font-size:13px;color:var(--suave)}
   .mais[hidden]{display:none}
   .vazio,.erro{text-align:center;color:var(--suave);padding:40px 0;font-size:14px}
   .erro{color:#b3261e}
@@ -95,6 +104,15 @@
   </div>
   <p class="nota">Os filtros classificatórios são estimativas; use "Todas" para conferir ocorrências não classificadas.
     Dicas: <b>-palavra</b> exclui um termo; <b>palav*</b> busca pelo começo da palavra; acentos são ignorados.</p>
+
+  <section class="baixar" id="baixar" aria-label="Baixar ano completo">
+    <div class="tit">
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M12 11v6m-3-3 3 3 3-3"/></svg>
+      <span>Baixar o ano completo em PDF<small>Todas as edições do ano em um único arquivo, com sumário por data</small></span>
+    </div>
+    <select id="anoPdf" aria-label="Ano"></select>
+    <div class="vols" id="volsPdf"></div>
+  </section>
 
   <div id="resumo" class="resumo"></div>
   <div id="resultados"></div>
@@ -267,6 +285,7 @@ function preencher(id, obj){
   try{
     const [anos, cl] = await Promise.all([fetch("anos.json").then(r => r.json()), fetch("classificacao.json").then(r => r.json())]);
     ANOS = anos;
+    setTimeout(() => window.dispatchEvent(new Event("acervo-pronto")), 0);
     preencher("area", cl.areas); preencher("orgao", cl.orgaos); preencher("categoria", cl.categorias); preencher("tipo", cl.tipos);
     if(ANOS.length){
       const ini = ANOS[ANOS.length-1].inicio, fim = ANOS[0].fim;
@@ -291,6 +310,31 @@ function preencher(id, obj){
 
 $("#form").addEventListener("submit", pesquisar);
 $("#mais").addEventListener("click", continuar);
+window.addEventListener("acervo-pronto", () => {
+// ---- Download do ano completo ----
+let PDFS = [];
+function desenharPdfs(){
+  const ano = +$("#anoPdf").value, box = $("#volsPdf");
+  const arqs = PDFS.filter(p => p.ano === ano);
+  if(!arqs.length){ box.innerHTML = `<span class="aviso">O PDF deste ano ainda está sendo gerado. Volte mais tarde.</span>`; return; }
+  box.innerHTML = arqs.map((p, i) => {
+    const vol = arqs.length > 1 ? `Volume ${i+1}` : `Baixar ${ano}`;
+    const tam = p.mb >= 1024 ? (p.mb/1024).toLocaleString("pt-BR",{maximumFractionDigits:1}) + " GB" : p.mb + " MB";
+    return `<a class="btn" href="${esc(p.url)}" rel="noopener">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg>${vol} · ${tam}</a>`;
+  }).join("");
+}
+fetch("downloads.json", {cache: "no-store"}).then(r => r.ok ? r.json() : []).then(lista => {
+  PDFS = lista;
+  const anos = [...new Set([...ANOS.map(a => a.ano), ...lista.map(p => p.ano)])].sort((a,b) => b-a);
+  if(!anos.length){ $("#baixar").hidden = true; return; }
+  $("#anoPdf").innerHTML = anos.map(a => `<option value="${a}">${a}${lista.some(p => p.ano === a) ? "" : " (em preparo)"}</option>`).join("");
+  const primeiro = anos.find(a => lista.some(p => p.ano === a)) || anos[0];
+  $("#anoPdf").value = primeiro;
+  desenharPdfs();
+}).catch(() => { $("#baixar").hidden = true; });
+$("#anoPdf").addEventListener("change", desenharPdfs);
+});
 ["area","orgao","categoria","tipo","ordem","modo"].forEach(id => $("#" + id).addEventListener("change", () => { if(estado) pesquisar(); }));
 </script>
 </body>
