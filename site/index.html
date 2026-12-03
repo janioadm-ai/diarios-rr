@@ -62,6 +62,11 @@
   .baixar[hidden]{display:none}
   .baixar .aviso{font-size:13px;color:var(--suave)}
   .mais[hidden]{display:none}
+  .ato .titulo{font-weight:700;font-size:15.5px;color:#0a2f6b;letter-spacing:.1px}
+  .ato .ementa{margin:6px 0 8px;font-size:14.5px;line-height:1.55}
+  .ato .onde{font-size:13px;color:var(--suave);display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center}
+  .modo{font-size:12.5px;color:var(--suave)}
+  .modo button{background:none;border:0;color:var(--azul);font:inherit;cursor:pointer;padding:0;text-decoration:underline}
   .vazio,.erro{text-align:center;color:var(--suave);padding:40px 0;font-size:14px}
   .erro{color:#b3261e}
   .acervo{font-size:12px;color:var(--suave);text-align:center;margin-top:40px}
@@ -95,6 +100,11 @@
       <option value="todas">Todas as palavras</option>
       <option value="qualquer">Qualquer palavra</option>
       <option value="exata">Frase exata</option>
+    </select></label>
+    <label>Mostrar<select id="ver">
+      <option value="auto">Automático</option>
+      <option value="atos">Atos (decretos, portarias…)</option>
+      <option value="paginas">Páginas do diário</option>
     </select></label>
     <label>Ordenação<select id="ordem">
       <option value="recentes">Mais recentes</option>
@@ -205,10 +215,39 @@ async function consultarAno(ano, f, offset){
   return linhas.sort((a, b) => pos.get(a.id) - pos.get(b.id));
 }
 
+// Consulta de ATOS (tabela atos, extraída de cada edição)
+async function consultarAtos(ano, f, offset){
+  const db = (await banco(ano)).db;
+  const w = [], p = [];
+  if(f.de > `${ano}-01-01` || f.ate < `${ano}-12-31`){ w.push("a.data BETWEEN ? AND ?"); p.push(f.de, f.ate); }
+  if(f.tipo){ w.push("a.tipo = ?"); p.push(f.tipo); }
+  if(f.orgao){ w.push("a.orgao LIKE ?"); p.push(`%|${f.orgao}|%`); }
+  let joinMeta = "";
+  for(const [col, val] of [["areas", f.area], ["categorias", f.categoria]]){
+    if(val){ joinMeta = "JOIN meta m ON m.id = a.meta_id"; w.push(`m.${col} LIKE ?`); p.push(`%|${val}|%`); }
+  }
+  const desc = f.ordem !== "antigos";
+  const cols = `a.id, a.data, a.data_ato, a.tipo, a.orgao, a.pagina, a.meta_id,
+    e.edicao, e.paginas AS total, e.url_original, e.url_copia, e.ocr`;
+  if(f.exprAtos){
+    const ordem = f.ordem === "relevancia" ? "bm25(atos_busca)" : `atos_busca.rowid ${desc ? "DESC" : "ASC"}`;
+    return db.query(`SELECT ${cols},
+        highlight(atos_busca, 0, '${MARCA_A}', '${MARCA_B}') AS cabecalho,
+        highlight(atos_busca, 1, '${MARCA_A}', '${MARCA_B}') AS ementa
+      FROM atos_busca JOIN atos a ON a.id = atos_busca.rowid JOIN edicoes e ON e.id = a.edicao_id ${joinMeta}
+      WHERE atos_busca MATCH ? ${w.length ? "AND " + w.join(" AND ") : ""}
+      ORDER BY ${ordem} LIMIT ${POR_VEZ} OFFSET ${offset}`, [f.exprAtos, ...p]);
+  }
+  return db.query(`SELECT ${cols}, a.cabecalho, a.ementa
+    FROM atos a JOIN edicoes e ON e.id = a.edicao_id ${joinMeta}
+    ${w.length ? "WHERE " + w.join(" AND ") : ""}
+    ORDER BY a.id ${desc ? "DESC" : "ASC"} LIMIT ${POR_VEZ} OFFSET ${offset}`, p);
+}
+
 // Busca antecipada: enquanto mostra um ano, já consulta os próximos em paralelo
 function pedir(s, ano, offset){
   const k = ano + ":" + offset;
-  if(!s.cache.has(k)) s.cache.set(k, consultarAno(ano, s.f, offset));
+  if(!s.cache.has(k)) s.cache.set(k, s.atos ? consultarAtos(ano, s.f, offset) : consultarAno(ano, s.f, offset));
   return s.cache.get(k);
 }
 
@@ -218,6 +257,27 @@ function chips(r){
     (r[campo] || "").split("|").filter(Boolean).slice(0, 4).forEach(t => out.push(`<span class="chip">${esc(t)}</span>`));
   if(r.ocr) out.push(`<span class="chip ocr" title="Texto lido de imagem: pode conter pequenos erros">OCR</span>`);
   return out.join("");
+}
+
+function marcar(t){ return esc(t).replaceAll(MARCA_A, "<mark>").replaceAll(MARCA_B, "</mark>"); }
+
+function desenharAto(r){
+  const div = document.createElement("div");
+  div.className = "res ato";
+  const orgs = (r.orgao || "").split("|").filter(Boolean).map(o => `<span class="chip">${esc(o)}</span>`).join("");
+  const ed = r.edicao ? `Ed. ${esc(r.edicao)}` : "Diário Oficial";
+  div.innerHTML = `
+    <div class="titulo">${marcar(r.cabecalho)}</div>
+    <div class="ementa">${marcar(r.ementa)}</div>
+    <div class="chips"><span class="chip">${esc(r.tipo)}</span>${orgs}${r.ocr ? `<span class="chip ocr" title="Texto lido de imagem">OCR</span>` : ""}</div>
+    <div class="onde">
+      <span>${ed}, pág. ${r.pagina} · DOE de ${dataBR(r.data)}</span>
+      <span class="acoes">
+        <a href="${esc(r.url_original)}#page=${r.pagina}" target="_blank" rel="noopener">Abrir no diário (pág. ${r.pagina})</a>
+        ${r.url_copia ? `<a href="${esc(r.url_copia)}" target="_blank" rel="noopener">Cópia de segurança</a>` : ""}
+      </span>
+    </div>`;
+  $("#resultados").appendChild(div);
 }
 
 function desenhar(r, ano){
@@ -266,12 +326,16 @@ async function continuar(){
       s.i++; s.offset = 0; continue;
     }
     if(estado !== meu) return; // nova pesquisa começou
-    linhas.forEach(r => desenhar(r, ano));
+    linhas.forEach(r => s.atos ? desenharAto(r) : desenhar(r, ano));
     novos += linhas.length; s.total += linhas.length;
     if(linhas.length < POR_VEZ){ s.i++; s.offset = 0; } else { s.offset += POR_VEZ; }
   }
   const acabou = s.i >= s.fila.length;
-  $("#resumo").innerHTML = `<span>${s.total} resultado(s)${acabou ? "" : " até agora"}</span><span>${s.fila.length} ano(s) no período</span>`;
+  const outro = s.atos ? "paginas" : "atos";
+  $("#resumo").innerHTML = `<span>${s.total} ${s.atos ? "ato(s)" : "página(s)"}${acabou ? "" : " até agora"}
+     <span class="modo">· mostrando ${s.atos ? "atos" : "páginas"} — <button type="button" id="trocar">ver ${s.atos ? "páginas do diário" : "atos"}</button></span></span>
+     <span>${s.fila.length} ano(s) no período</span>`;
+  $("#trocar").onclick = () => { $("#ver").value = outro; pesquisar(); };
   if(!s.total) $("#resultados").innerHTML = `<div class="vazio">Nada encontrado. Tente outras palavras, "Qualquer palavra" ou um período maior.</div>`;
   $("#mais").hidden = acabou;
 }
@@ -287,13 +351,18 @@ function pesquisar(ev){
     $("#resultados").innerHTML = `<div class="vazio">Digite um termo ou escolha ao menos um filtro.</div>`;
     return;
   }
+  f.tipo = $("#tipo").value;
+  f.exprAtos = f.expr;
+  const ver = $("#ver").value;
+  const atos = ver === "atos" || (ver === "auto" && (!f.expr || !!f.tipo));
   const a1 = +f.de.slice(0,4), a2 = +f.ate.slice(0,4);
   let fila = ANOS.map(a => a.ano).filter(a => a >= a1 && a <= a2);
   if(f.ordem === "antigos") fila.sort((a,b) => a-b); else fila.sort((a,b) => b-a);
   $("#resultados").innerHTML = "";
-  estado = {f, fila, i: 0, offset: 0, total: 0, cache: new Map()};
+  if(atos) fila = fila.filter(a => infoAno(a).atos > 0);
+  estado = {f, fila, i: 0, offset: 0, total: 0, cache: new Map(), atos};
   const params = new URLSearchParams({q: $("#q").value, area: f.area, orgao: f.orgao, categoria: f.categoria,
-    tipo: f.tipo, de: $("#de").value, ate: $("#ate").value, modo: $("#modo").value, ordem: f.ordem});
+    tipo: f.tipo, de: $("#de").value, ate: $("#ate").value, modo: $("#modo").value, ordem: f.ordem, ver});
   history.replaceState(null, "", "?" + params);
   continuar();
 }
@@ -320,8 +389,8 @@ function preencher(id, obj){
       $("#acervo").textContent = "O acervo ainda está sendo montado. Volte mais tarde.";
     }
     const u = new URLSearchParams(location.search);
-    for(const k of ["q","area","orgao","categoria","tipo","de","ate","modo","ordem"]) if(u.get(k)) $("#" + k).value = u.get(k);
-    if(u.get("q") || u.get("orgao") || u.get("tipo")) pesquisar();
+    for(const k of ["q","area","orgao","categoria","tipo","de","ate","modo","ordem","ver"]) if(u.get(k)) $("#" + k).value = u.get(k);
+    if(u.get("q") || u.get("orgao") || u.get("tipo") || u.get("de")) pesquisar();
   }catch(e){
     $("#resultados").innerHTML = `<div class="erro">Não consegui carregar o acervo (${esc(e.message)}).</div>`;
   }
@@ -358,7 +427,7 @@ fetch("downloads.json", {cache: "no-store"}).then(r => r.ok ? r.json() : []).the
 }).catch(() => { $("#baixar").hidden = true; });
 $("#anoPdf").addEventListener("change", desenharPdfs);
 });
-["area","orgao","categoria","tipo","ordem","modo"].forEach(id => $("#" + id).addEventListener("change", () => { if(estado) pesquisar(); }));
+["area","orgao","categoria","tipo","ordem","modo","ver"].forEach(id => $("#" + id).addEventListener("change", () => { if(estado) pesquisar(); }));
 </script>
 </body>
 </html>

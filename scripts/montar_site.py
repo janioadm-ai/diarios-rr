@@ -11,7 +11,12 @@ import hashlib
 import json
 import shutil
 import sqlite3
+import sys
+import tempfile
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from atos import recriar_atos  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parent.parent
 PEDACO = 2 * 1024 * 1024  # 2 MB por arquivo: se o servidor ignorar o Range, o custo é pequeno
@@ -78,9 +83,15 @@ def main():
         con.close()
         if not ed:
             continue
+        # separa os atos (decretos, portarias...) numa cópia do banco, só para o site
+        tmp = Path(tempfile.mkdtemp()) / banco.name
+        shutil.copy(banco, tmp)
+        n_atos = recriar_atos(tmp)
+        banco = tmp
         mb = banco.stat().st_size / 1e6
         if a.limite_mb and usado_mb + mb > a.limite_mb:
             fora.append(int(ano))
+            tmp.unlink(missing_ok=True)
             print(f"{ano}: fica fora desta publicação (limite de {a.limite_mb:.0f} MB)")
             continue
         usado_mb += mb
@@ -96,9 +107,12 @@ def main():
                "databaseLengthBytes": len(dados), "serverChunkSize": PEDACO,
                "urlPrefix": f"{versao}/p.", "suffixLength": 3}  # relativo ao config.json
         (saida / "db" / ano / "config.json").write_text(json.dumps(cfg))
+        tamanho = len(dados)
+        del dados
+        tmp.unlink(missing_ok=True)  # cópia temporária: libera disco
         anos.append({"ano": int(ano), "edicoes": ed, "paginas": pg, "inicio": d1,
-                     "fim": d2, "com_ocr": ocr, "ordem_por_id": inversoes == 0, "mb": round(len(dados) / 1e6, 1)})
-        print(f"{ano}: {ed} edições, {pg} páginas, {len(dados)/1e6:.0f} MB em {n} pedaço(s)")
+                     "fim": d2, "com_ocr": ocr, "ordem_por_id": inversoes == 0, "atos": n_atos, "mb": round(tamanho / 1e6, 1)})
+        print(f"{ano}: {ed} edições, {pg} páginas, {n_atos} atos, {tamanho/1e6:.0f} MB em {n} pedaço(s)")
 
     anos.sort(key=lambda x: -x["ano"])
     (saida / "anos.json").write_text(json.dumps(anos, ensure_ascii=False))

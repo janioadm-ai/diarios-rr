@@ -31,6 +31,9 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Liberar espaço em disco
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
       - name: Baixar a biblioteca do navegador
         run: npm install --no-audit --no-fund
 
