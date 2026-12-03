@@ -1,0 +1,61 @@
+# Rodar manualmente para montar o acervo antigo, ano a ano.
+# Em "Run workflow", informe os anos: "1998-2005", "2019" ou "2010,2012,2015".
+# Se algum ano não terminar (limite de ~5h por ano), é só rodar de novo: ele continua de onde parou.
+name: Montar acervo (anos anteriores)
+
+on:
+  workflow_dispatch:
+    inputs:
+      anos:
+        description: "Anos (ex.: 1998-2005 ou 2019 ou 2010,2012)"
+        required: true
+        default: "2025"
+      paralelo:
+        description: "Quantos anos ao mesmo tempo (1 a 3; seja gentil com o site oficial)"
+        required: true
+        default: "2"
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  anos:
+    runs-on: ubuntu-latest
+    outputs:
+      lista: ${{ steps.calc.outputs.lista }}
+    steps:
+      - id: calc
+        env:
+          ENTRADA: ${{ inputs.anos }}
+        run: |
+          python3 - <<'EOF' >> "$GITHUB_OUTPUT"
+          import json, os, re
+          anos = set()
+          for parte in re.split(r"[,\s;]+", os.environ["ENTRADA"].strip()):
+              if not parte: continue
+              if "-" in parte:
+                  a, b = map(int, parte.split("-")); anos.update(range(min(a,b), max(a,b)+1))
+              else:
+                  anos.add(int(parte))
+          anos = [str(a) for a in sorted(anos, reverse=True) if 1998 <= a <= 2100]
+          print("lista=" + json.dumps(anos))
+          EOF
+
+  processar:
+    needs: anos
+    strategy:
+      fail-fast: false
+      max-parallel: ${{ fromJson(inputs.paralelo) }}
+      matrix:
+        ano: ${{ fromJson(needs.anos.outputs.lista) }}
+    uses: ./.github/workflows/_processar.yml
+    with:
+      ano: ${{ matrix.ano }}
+
+  publicar:
+    needs: processar
+    if: always()
+    uses: ./.github/workflows/_publicar.yml
+    secrets: inherit
