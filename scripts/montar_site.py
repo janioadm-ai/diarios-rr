@@ -1,0 +1,74 @@
+"""Monta a pasta 'publicar/' com o site de busca + bancos divididos em pedaços.
+
+O navegador lê só os trechos do banco que a busca precisa (alguns KB por consulta),
+por isso o site funciona mesmo com vários GB de diários.
+
+Uso: python scripts/montar_site.py --bancos bancos/ --saida publicar/
+(--bancos: pasta com doe-AAAA.sqlite; procura também em subpastas)
+"""
+import argparse
+import hashlib
+import json
+import shutil
+import sqlite3
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parent.parent
+PEDACO = 10 * 1024 * 1024  # 10 MB por arquivo (limite do Cloudflare Pages é 25 MB)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--bancos", default="bancos")
+    ap.add_argument("--saida", default="publicar")
+    ap.add_argument("--lib", default="node_modules/sql.js-httpvfs/dist")
+    a = ap.parse_args()
+
+    saida = Path(a.saida)
+    if saida.exists():
+        shutil.rmtree(saida)
+    shutil.copytree(RAIZ / "site", saida)
+    (saida / "lib").mkdir(exist_ok=True)
+    for f in ("index.js", "sqlite.worker.js", "sql-wasm.wasm"):
+        shutil.copy(Path(a.lib) / f, saida / "lib" / f)
+    shutil.copy(RAIZ / "config" / "classificacao.json", saida / "classificacao.json")
+
+    anos = []
+    for banco in sorted(Path(a.bancos).rglob("doe-*.sqlite")):
+        ano = banco.stem.split("-")[1]
+        con = sqlite3.connect(banco)
+        ed, pg, d1, d2, ocr = con.execute(
+            "SELECT COUNT(*), COALESCE(SUM(paginas),0), MIN(data), MAX(data), "
+            "COALESCE(SUM(ocr),0) FROM edicoes").fetchone()
+        con.close()
+        if not ed:
+            continue
+        dados = banco.read_bytes()
+        versao = hashlib.sha256(dados).hexdigest()[:10]
+        destino = saida / "db" / ano / versao
+        destino.mkdir(parents=True)
+        n = 0
+        for i in range(0, len(dados), PEDACO):
+            (destino / f"p.{n:03d}").write_bytes(dados[i:i + PEDACO])
+            n += 1
+        cfg = {"serverMode": "chunked", "requestChunkSize": 4096,
+               "databaseLengthBytes": len(dados), "serverChunkSize": PEDACO,
+               "urlPrefix": f"{versao}/p.", "suffixLength": 3}  # relativo ao config.json
+        (saida / "db" / ano / "config.json").write_text(json.dumps(cfg))
+        anos.append({"ano": int(ano), "edicoes": ed, "paginas": pg, "inicio": d1,
+                     "fim": d2, "com_ocr": ocr, "mb": round(len(dados) / 1e6, 1)})
+        print(f"{ano}: {ed} edições, {pg} páginas, {len(dados)/1e6:.0f} MB em {n} pedaço(s)")
+
+    anos.sort(key=lambda x: -x["ano"])
+    (saida / "anos.json").write_text(json.dumps(anos, ensure_ascii=False))
+    # cabeçalhos do Cloudflare Pages: configs nunca em cache, pedaços em cache longo
+    (saida / "_headers").write_text(
+        "/anos.json\n  Cache-Control: no-cache\n"
+        "/db/*/config.json\n  Cache-Control: no-cache\n"
+        "/db/*/*/*\n  Cache-Control: public, max-age=31536000, immutable\n")
+    (saida / ".nojekyll").write_text("")
+    print(f"Site pronto em {saida}/ com {len(anos)} ano(s).")
+
+
+if __name__ == "__main__":
+    main()
