@@ -16,7 +16,8 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from atos import ROTINAS, TAXONOMIA, recriar_atos  # noqa: E402
+from atos import EMENTARIO, ROTINAS, TAXONOMIA, recriar_atos  # noqa: E402
+import ementario  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parent.parent
 PEDACO = 2 * 1024 * 1024  # 2 MB por arquivo: se o servidor ignorar o Range, o custo é pequeno
@@ -46,6 +47,23 @@ def corrigir_worker(caminho: Path):
     caminho.write_text(js.replace(antigo2, novo2, 1), encoding="utf-8")
 
 
+def publicar_banco(caminho, saida, nome):
+    """Divide um banco SQLite em pedaços de 2 MB + config.json (o navegador lê só o que precisa)."""
+    dados = Path(caminho).read_bytes()
+    versao = hashlib.sha256(dados).hexdigest()[:10]
+    destino = saida / "db" / nome / versao
+    destino.mkdir(parents=True)
+    n = 0
+    for i in range(0, len(dados), PEDACO):
+        (destino / f"p.{n:03d}").write_bytes(dados[i:i + PEDACO])
+        n += 1
+    cfg = {"serverMode": "chunked", "requestChunkSize": 4096,
+           "databaseLengthBytes": len(dados), "serverChunkSize": PEDACO,
+           "urlPrefix": f"{versao}/p.", "suffixLength": 3}  # relativo ao config.json
+    (saida / "db" / nome / "config.json").write_text(json.dumps(cfg))
+    return len(dados), n
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--bancos", default="bancos")
@@ -73,6 +91,7 @@ def main():
     anos = []
     usado_mb = 0.0
     fora = []
+    normas = []  # ementário (todas as normas, de todos os anos, mesmo os que ficarem fora por limite)
     # do ano mais recente para o mais antigo: se houver limite, ficam os mais recentes
     for banco in sorted(Path(a.bancos).rglob("doe-*.sqlite"), key=lambda b: b.stem, reverse=True):
         ano = banco.stem.split("-")[1]
@@ -96,6 +115,7 @@ def main():
             shutil.copy(banco, tmp)
             n_atos = recriar_atos(tmp)
         banco = tmp
+        normas += ementario.coletar(banco)
         mb = banco.stat().st_size / 1e6
         if a.limite_mb and usado_mb + mb > a.limite_mb:
             fora.append(int(ano))
@@ -103,24 +123,21 @@ def main():
             print(f"{ano}: fica fora desta publicação (limite de {a.limite_mb:.0f} MB)")
             continue
         usado_mb += mb
-        dados = banco.read_bytes()
-        versao = hashlib.sha256(dados).hexdigest()[:10]
-        destino = saida / "db" / ano / versao
-        destino.mkdir(parents=True)
-        n = 0
-        for i in range(0, len(dados), PEDACO):
-            (destino / f"p.{n:03d}").write_bytes(dados[i:i + PEDACO])
-            n += 1
-        cfg = {"serverMode": "chunked", "requestChunkSize": 4096,
-               "databaseLengthBytes": len(dados), "serverChunkSize": PEDACO,
-               "urlPrefix": f"{versao}/p.", "suffixLength": 3}  # relativo ao config.json
-        (saida / "db" / ano / "config.json").write_text(json.dumps(cfg))
-        tamanho = len(dados)
-        del dados
+        tamanho, n = publicar_banco(banco, saida, ano)
         tmp.unlink(missing_ok=True)  # cópia temporária: libera disco
         anos.append({"ano": int(ano), "edicoes": ed, "paginas": pg, "inicio": d1,
                      "fim": d2, "com_ocr": ocr, "ordem_por_id": inversoes == 0, "atos": n_atos, "mb": round(tamanho / 1e6, 1)})
         print(f"{ano}: {ed} edições, {pg} páginas, {n_atos} atos, {tamanho/1e6:.0f} MB em {n} pedaço(s)")
+
+    # ementário de normas: um banco só, com todas as normas em ordem cronológica
+    arq_em = Path(tempfile.mkdtemp()) / "ementario.sqlite"
+    n_normas, (n_rel, n_rel_ok) = ementario.gravar(normas, arq_em)
+    tam_em, _ = publicar_banco(arq_em, saida, "ementario")
+    arq_em.unlink(missing_ok=True)
+    (saida / "ementario.json").write_text(json.dumps(
+        {"normas": n_normas, "relacoes": n_rel, "tipos": EMENTARIO,
+         "anos": sorted({nm["ano"] for nm in normas}, reverse=True)}, ensure_ascii=False))
+    print(f"Ementário: {n_normas} normas, {n_rel} relacionamentos ({n_rel_ok or 0} ligados), {tam_em/1e6:.0f} MB")
 
     anos.sort(key=lambda x: -x["ano"])
     (saida / "anos.json").write_text(json.dumps(anos, ensure_ascii=False))
@@ -129,6 +146,7 @@ def main():
     (saida / "_headers").write_text(
         "/anos.json\n  Cache-Control: no-cache\n"
         "/downloads.json\n  Cache-Control: no-cache\n"
+        "/ementario.json\n  Cache-Control: no-cache\n"
         "/db/*/config.json\n  Cache-Control: no-cache\n"
         "/db/*/*/*\n  Cache-Control: public, max-age=31536000, immutable\n")
     (saida / ".nojekyll").write_text("")

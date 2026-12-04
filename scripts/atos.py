@@ -42,6 +42,10 @@ TAXONOMIA = [
 ROTINAS = ["Férias", "Viagens, afastamentos e diárias", "Licenças e readaptações",
            "Frequência, jornada e dispensas", "Substituições", "Vida funcional (progressões, averbações, adicionais)"]
 ESPECIE_DE = {t: g for g, ts in TAXONOMIA for t in ts}
+# Normas que entram no EMENTÁRIO (e guardam o texto integral)
+EMENTARIO = ["Lei ordinária", "Lei complementar", "Decreto regulamentar / normativo", "Decreto tributário / fiscal",
+             "Decreto de calamidade / emergência", "Portaria normativa", "Resolução", "Instrução normativa", "Deliberação"]
+RX_NUM_ATO = re.compile(r"N\s*[º°o.]*\s*\.?\s*:?\s*(?P<num>\d[\w./\-–]*(?:\s*[-–]\s*[A-Z]\b)?)", re.I)
 
 # ---------------------------------------------------------------- reconhecimento do cabeçalho
 CABECALHOS = [  # (padrão no início da linha, espécie provisória)
@@ -93,7 +97,7 @@ RX_FIM_EMENTA = re.compile(
     r"Chefe|Superintendente|Coordenador|Corregedor|Prefeit)"
     r"|^\s*(?:CONSIDERANDO|Considerando|RESOLVE|R E S O L V E|Resolve|DECRETA|Decreta|Art\.?\s*1|ART\.?\s*1|Fa[çc]o saber|FA[ÇC]O SABER|"
     r"Processo|PROCESSO|Partes|PARTES|Objeto|OBJETO|CONTRATANTE|Contratante)", re.M)
-RX_LOCAL_DATA = re.compile(r"^\s*(?:BOA\s+VISTA|Boa\s+Vista|Palácio|PAL[ÁA]CIO)[^\n]{0,80}?\d{4}\.?[ \t]*$\n?", re.M)
+RX_LOCAL_DATA = re.compile(r"^\s*(?:BOA\s+VISTA|Boa\s+Vista|Palácio|PAL[ÁA]CIO|Em\s+\d|EM\s+\d)[^\n]{0,80}?\d{4}\.?[ \t]*$\n?", re.M)
 RX_ART1 = re.compile(r"\bArt(?:igo)?\.?\s*1(?:\s*[º°o]|(?=[\s.\-–]))(?!\d)\s*\.?\s*[-–]?\s*", re.I)
 RX_RESOLVE = re.compile(r"\b(?:R\s?E\s?S\s?O\s?L\s?V\s?E|Resolve|resolve|D\s?E\s?C\s?R\s?E\s?T\s?A|Decreta|decreta)\b\s*:?\s*")
 RX_SIGLAS = re.compile(r"[/\-–]\s*([A-Z][A-Z0-9]{1,12})")
@@ -131,7 +135,7 @@ DEC_FISCAL = R(r"BENEFICIOS? FISCA|\bICMS\b|\bIPVA\b|\bITCD\b|TRIBUT|ISENCAO|DIF
 DEC_PONTO = R(r"PONTO FACULTATIVO|PONTO SERA FACULTATIVO|PONTO E FACULTATIVO|FERIADO|EXPEDIENTE NAS REPARTICOES|HORARIO DE EXPEDIENTE|EXPEDIENTE DOS ORGAOS")
 DEC_IMOVEL = R(r"DESAPROPRIA|UTILIDADE PUBLICA|INTERESSE SOCIAL|AFETACAO|DESAFETA|CESSAO DE USO|DOACAO DE (?:IMOVEL|AREA)|"
                r"\bIMOVE(?:L|IS)\b|DECLARA AREA|PERMISSAO DE USO|CONCESSAO DE USO")
-VERBOS_PESSOAL = (r"CEDENCIA|NOMEAR|NOMEIA|EXONERAR|EXONERA|DECLARAR VAG|DECLARA VAG|DESIGNAR|DESIGNA|DISPENSAR|CESSAO|CEDER|"
+VERBOS_PESSOAL = (r"CEDENCIA|CONCESSAO|TRANSFERENCIA PARA A RESERVA|TRANSFERENCIA DE (?:OFICIA|PRACA|MILITAR)|PENSAO|NOMEAR|NOMEIA|EXONERAR|EXONERA|DECLARAR VAG|DECLARA VAG|DESIGNAR|DESIGNA|DISPENSAR|CESSAO|CEDER|"
                   r"AUTORIZAR A CESSAO|PRORROGAR A CESSAO|INTERROMPER A CESSAO|PROGRESSAO|PROMOCAO|PROMOVER|REVERSAO|"
                   r"REVERTER|REFORMA|AGREGACAO|AGREGAR|DECLARAR ESTAVE|TRANSFERE INTEGRANTE|TRANSFERIR PARA A RESERVA|"
                   r"RESERVA REMUNERADA|APOSENTA|CONCEDER|LOTAR|RELOTAR|REMOVER|REDISTRIBU|RECONDUZ|ENQUADRAR|READAPTAR|"
@@ -148,6 +152,7 @@ NORMATIVO_INICIO = R(r"^(?:DISPOE|DISPOEM|INSTITUI|REGULAMENTA|APROVA|ESTABELECE
                      r"UNIFORMIZA|CONSOLIDA|RECONHECE|INSTAURA|REGULA|DA NOVA REDACAO|DISP)")
 PORT_COMISSAO = R(r"COMISSAO|FISCAL|GESTOR D[OE]S? CONTRATO|FISCALIZA|PREGOEIRO|AGENTE DE CONTRATACAO|"
                   r"EQUIPE|GRUPO DE TRABALHO|COMITE|CONSELHO GESTOR|SINDICANCIA|PROCESSO ADMINISTRATIVO DISCIPLINAR")
+ATO_INDIVIDUAL = R(r"\bLTDA\b|\bEIRELI\b|\bS/?A\b|\bCNPJ\b|\bCPF\b|MATRICULA|CREDENCIAMENTO D[AOE]|DA EMPRESA|DO SERVIDOR|DA SERVIDORA")
 ROTINA_REGRAS = [
     ("Substituições", R(r"INTERINAMENTE|EM SUBSTITUICAO|SUBSTITUTO EVENTUAL|RESPONDER (?:PELO|PELA|INTERINA)|"
                         r"SUBSTITUIR\b.{0,80}(?:FERIAS|LICENCA|AFASTAMENTO|IMPEDIMENTO|AUSENCIA)")),
@@ -194,6 +199,19 @@ RX_CARGO_ASSINATURA = re.compile(r"^(?:Secret[áa]ri|SECRET[ÁA]RI|Diret|DIRET|P
                                  r"Superintendente|SUPERINTENDENTE|Delegad|DELEGAD|Reitor|REITOR|Defensor|DEFENSOR|Ordenador)")
 
 
+def _numero(cab):
+    """'DECRETO Nº 41.610-E, DE 13...' -> ('41.610-E', 41610); 'PORTARIA Nº 274/DETRAN/PRESI' -> ('274/DETRAN/PRESI', 274)."""
+    m = RX_NUM_ATO.search(cab)
+    if not m:
+        return None, None
+    num = re.split(r",|\s+(?:DE|de|De)\s+\d", m.group("num"))[0].strip(" .,-–/")
+    base = re.match(r"\d[\d.]*", num)
+    try:
+        return num[:60], int(base.group(0).replace(".", "")) if base else None
+    except ValueError:
+        return num[:60], None
+
+
 def _menos_dias(data_iso, dias):
     import datetime as _dt
     return (_dt.date.fromisoformat(data_iso) - _dt.timedelta(days=dias)).isoformat()
@@ -204,6 +222,17 @@ def _limpar(txt, limite):
     txt = re.sub(r"\s+", " ", txt).strip(" .;:-–,")
     txt = re.sub(r"^[“\"']+|[”\"']+$", "", txt).strip()
     return (txt[:limite].rsplit(" ", 1)[0] + "…") if len(txt) > limite else txt
+
+
+def _texto_legivel(t):
+    """Texto integral para leitura: sem marca d'água, sem espaços de alinhamento, quebras preservadas."""
+    t = RX_MARCA_DAGUA.sub(" ", t)
+    t = re.sub(r"[ \t]{2,}", " ", t)
+    t = re.sub(r"\n[ \t]+", "\n", t)
+    # junta linhas quebradas pelo PDF no meio da frase (próxima linha começa em minúscula)
+    t = re.sub(r"(?<=[^\n.;:!?])\n(?=[a-zà-ú(])", " ", t)
+    t = re.sub(r"\n{3,}", "\n\n", t)
+    return t.strip()
 
 
 def _limpar_pagina(t):
@@ -259,7 +288,7 @@ def classificar(especie, cab, ementa, segmento, tem_ementa):
             return "Portaria de comissão / fiscalização", ""
         if suf == "P" or PESSOAL_INICIO.search(D):
             return "Portaria de pessoal", ""
-        if tem_ementa and NORMATIVO_INICIO.search(D):
+        if tem_ementa and NORMATIVO_INICIO.search(D) and not ATO_INDIVIDUAL.search(D):
             return "Portaria normativa", ""
         return "Outras portarias", ""
     if especie == "RESOLUCAO":
@@ -285,6 +314,7 @@ def classificar(especie, cab, ementa, segmento, tem_ementa):
 ESQUEMA_ATOS = """
 DROP TABLE IF EXISTS atos;
 DROP TABLE IF EXISTS atos_busca;
+DROP TABLE IF EXISTS atos_texto;
 CREATE TABLE atos (
     id INTEGER PRIMARY KEY,
     data TEXT NOT NULL,          -- data da edição (AAAA-MM-DD)
@@ -297,8 +327,11 @@ CREATE TABLE atos (
     pagina INTEGER NOT NULL,
     meta_id INTEGER,             -- página (meta.id) onde o ato começa
     cabecalho TEXT,
-    ementa TEXT
+    ementa TEXT,
+    numero TEXT,                 -- ex.: 41.610-E ; 274/DETRAN/PRESI/GAB
+    numero_base INTEGER          -- ex.: 41610 ; 274 (para busca por número)
 );
+CREATE TABLE atos_texto (id INTEGER PRIMARY KEY, texto TEXT);   -- texto integral, só normas do ementário
 CREATE INDEX ix_atos_data ON atos(data, id);
 CREATE INDEX ix_atos_tipo ON atos(tipo, rotina, id);
 CREATE INDEX ix_atos_especie ON atos(especie, rotina, id);
@@ -319,6 +352,9 @@ class Extrator:
                 t = termo.replace("\\s+", " ").replace("\\", "")
                 if re.fullmatch(r"[A-Z][A-Z0-9]{1,12}", t):
                     self.sigla_orgao[t] = rot
+        for rot, _ in self.cl.regras["orgaos"]:
+            if re.fullmatch(r"[A-Z]{2,10}", rot):
+                self.sigla_orgao.setdefault(rot, rot)
         self.rx_orgaos = self.cl.regras["orgaos"]
 
     def orgao_do_texto(self, texto):
@@ -356,8 +392,8 @@ class Extrator:
             if not especie or resto[:1].islower():
                 continue
             if especie in NUMERADOS:
-                if not RX_NUMERO.match(resto):
-                    continue  # sem número = título solto ou citação
+                if not RX_NUMERO.match(resto) or not re.match(r"^\s*(?:N\s*[º°o.]+|N[º°]|Nº|nº|n°|N\.º)\s*\.?\s*:?\s*\d", resto, re.I):
+                    continue  # sem número = título solto, citação ou cabeçalho de tabela ("LEI Nº LEI Nº RD...")
                 so_cab = _separar_cabecalho(m.group("tipo"), resto)[0][len(m.group("tipo")):]
                 so_cab = RX_DATA_CAB.sub("", SEM_MINUSCULAS.sub("", so_cab))
                 if any(ch.islower() for ch in so_cab) or "(DOE" in resto:
@@ -412,12 +448,20 @@ class Extrator:
             if (data_edicao and data_ato and especie in ("DECRETO", "LEI", "LEI_C")
                     and data_ato < _menos_dias(data_edicao, 60)):
                 continue  # ex.: "DECRETO Nº 26.695-E DE 15 DE ABRIL DE 2019" citado numa justificativa de 2026
+            if (data_edicao and data_ato and especie in NUMERADOS and especie not in ("DECRETO", "LEI", "LEI_C")
+                    and data_ato < _menos_dias(data_edicao, 365)):
+                continue  # ex.: "RESOLUÇÃO Nº 17, DE 20 DE JUNHO DE 2011" citada num diário de 2026
             if data_edicao and data_ato and especie == "DECRETO" and data_ato < _menos_dias(data_edicao, 3):
                 antes = full[max(0, m.start() - 200):m.start()].rstrip().rsplit("\n", 1)[-1].strip()
                 if RX_CARGO_ASSINATURA.match(antes):
                     continue  # decreto de nomeação citado sob a assinatura de quem assina o ato
             meta_id, npag, _ = pagina_de(m.start())
+            numero, numero_base = _numero(cab)
+            texto_integral = None
+            if tipo in EMENTARIO and not rotina:
+                texto_integral = _texto_legivel(cab + "\n" + segmento[:60000])
             atos.append({"especie": ESPECIE_DE[tipo], "tipo": tipo, "rotina": rotina,
+                         "numero": numero, "numero_base": numero_base, "texto": texto_integral,
                          "cabecalho": cab[:200], "ementa": ementa, "corpo": segmento[:120000],
                          "data_ato": data_ato, "meta_id": meta_id, "pagina": npag,
                          "orgao": ("|" + "|".join(orgaos) + "|") if orgaos else ""})
@@ -435,10 +479,12 @@ def recriar_atos(caminho):
             "WHERE m.edicao_id = ? ORDER BY m.pagina", (ed_id,)).fetchall()
         for a in ex.extrair_edicao(paginas, data):
             cur = con.execute(
-                "INSERT INTO atos(data,data_ato,especie,tipo,rotina,orgao,edicao_id,pagina,meta_id,cabecalho,ementa)"
-                " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO atos(data,data_ato,especie,tipo,rotina,orgao,edicao_id,pagina,meta_id,cabecalho,ementa,"
+                "numero,numero_base) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (data, a["data_ato"], a["especie"], a["tipo"], a["rotina"], a["orgao"], ed_id, a["pagina"],
-                 a["meta_id"], a["cabecalho"], a["ementa"]))
+                 a["meta_id"], a["cabecalho"], a["ementa"], a["numero"], a["numero_base"]))
+            if a["texto"]:
+                con.execute("INSERT INTO atos_texto(id, texto) VALUES(?,?)", (cur.lastrowid, a["texto"]))
             con.execute("INSERT INTO atos_busca(rowid,cabecalho,ementa,corpo) VALUES(?,?,?,?)",
                         (cur.lastrowid, a["cabecalho"], a["ementa"], a["corpo"]))
             total += 1
