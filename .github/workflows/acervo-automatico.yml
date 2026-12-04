@@ -12,6 +12,7 @@ permissions:
   contents: write
   pages: write
   id-token: write
+  actions: write
 
 concurrency:
   group: acervo-automatico
@@ -66,3 +67,14 @@ jobs:
     if: always() && needs.processar.result != 'skipped'
     uses: ./.github/workflows/_publicar.yml
     secrets: inherit
+
+  # O agendamento do GitHub atrasa ou pula execuções. Enquanto houver anos pendentes e a rodada
+  # tiver dado certo, o robô dispara a próxima rodada sozinho.
+  continuar:
+    needs: [pendentes, processar, publicar]
+    if: always() && needs.pendentes.outputs.lista != '[]' && needs.processar.result == 'success'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: gh workflow run acervo-automatico.yml -R ${{ github.repository }} --ref main

@@ -103,3 +103,47 @@ RX_EDICAO = re.compile(r"EDI[CÇ][AÃ]O\s*N\s*[°ºO]?\s*\.?\s*:?\s*(\d{3,5})", 
 def achar_edicao(texto_primeira_pagina: str):
     m = RX_EDICAO.search(texto_primeira_pagina or "")
     return m.group(1) if m else None
+
+
+RX_ESPACOS = re.compile(r"[ \t]{2,}")
+RX_ESPACO_FIM = re.compile(r"[ \t]+\n")
+
+
+def compactar(texto: str) -> str:
+    """Tira espaços de alinhamento do layout (o texto fica ~30% menor; a busca não muda)."""
+    return RX_ESPACOS.sub(" ", RX_ESPACO_FIM.sub("\n", texto)).strip()
+
+
+def texto_pagina(page) -> str:
+    """Texto de uma página na ORDEM DE LEITURA.
+
+    Diários antigos (ex.: 2020 e anteriores) são diagramados em DUAS COLUNAS; a leitura linha a linha
+    juntaria a coluna da esquerda com a da direita na mesma linha. Quando a página tem duas colunas,
+    lê-se a esquerda inteira e depois a direita, faixa por faixa (faixas separadas pelos blocos que
+    ocupam a largura toda, como títulos e tabelas). Páginas de coluna única seguem a leitura normal.
+    """
+    W = page.rect.width
+    blocos = [b for b in page.get_text("blocks") if b[6] == 0 and b[4].strip()]
+    if blocos:
+        esq = [b for b in blocos if b[2] <= W * 0.56]
+        dir_ = [b for b in blocos if b[0] >= W * 0.44 and b[2] > W * 0.56]
+        ids = {id(b) for b in esq} | {id(b) for b in dir_}
+        cruz = [b for b in blocos if id(b) not in ids]
+        n = lambda bs: sum(len(b[4]) for b in bs)
+        total = n(blocos)
+        if total and n(esq) > 0.2 * total and n(dir_) > 0.2 * total and n(cruz) < 0.4 * total:
+            cortes = sorted(b[1] for b in cruz) + [float("inf")]
+            partes, inicio, usados = [], float("-inf"), set()
+            for corte in cortes:
+                for col in (esq, dir_):
+                    for b in sorted((b for b in col if inicio <= b[1] < corte), key=lambda b: (b[1], b[0])):
+                        partes.append(b[4])
+                        usados.add(id(b))
+                for b in cruz:
+                    if b[1] == corte and id(b) not in usados:
+                        partes.append(b[4])
+                        usados.add(id(b))
+                inicio = corte
+            partes += [b[4] for b in blocos if id(b) not in usados]
+            return compactar("\n".join(p.rstrip() for p in partes))
+    return compactar(page.get_text("text", sort=True))

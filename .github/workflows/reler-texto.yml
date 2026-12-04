@@ -1,0 +1,84 @@
+# Relê o texto dos anos já processados a partir dos PDFs do acervo, na ordem de leitura correta
+# (diários antigos em duas colunas), e republica o site. Não acessa o site oficial.
+name: Reler texto (duas colunas)
+
+on:
+  workflow_dispatch:
+    inputs:
+      anos:
+        description: "Anos (ex.: 2020-2025)"
+        required: true
+        default: "2020-2025"
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  anos:
+    runs-on: ubuntu-latest
+    outputs:
+      lista: ${{ steps.calc.outputs.lista }}
+    steps:
+      - id: calc
+        env:
+          ENTRADA: ${{ inputs.anos }}
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, re
+          anos = set()
+          for parte in re.split(r"[,\s;]+", os.environ["ENTRADA"].strip()):
+              if not parte: continue
+              if "-" in parte:
+                  a, b = map(int, parte.split("-")); anos.update(range(min(a, b), max(a, b) + 1))
+              else:
+                  anos.add(int(parte))
+          print("lista=" + json.dumps([str(a) for a in sorted(anos, reverse=True)]))
+          PY
+
+  reler:
+    needs: anos
+    name: Ano ${{ matrix.ano }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        ano: ${{ fromJson(needs.anos.outputs.lista) }}
+    concurrency:
+      group: ano-${{ matrix.ano }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ANO: ${{ matrix.ano }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Liberar espaço em disco
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: Baixar banco e PDFs do acervo
+        run: |
+          pip install -q -r requirements.txt
+          mkdir -p trabalho/$ANO/pdfs
+          gh release download acervo-$ANO -p "doe-$ANO.sqlite" -D trabalho/$ANO || { echo "Ano sem acervo"; exit 0; }
+          gh release download acervo-$ANO -p "DOE_*.pdf" -D trabalho/$ANO/pdfs
+      - name: Reler na ordem de leitura
+        run: |
+          [ -f trabalho/$ANO/doe-$ANO.sqlite ] || exit 0
+          python scripts/reextrair_ano.py trabalho/$ANO/doe-$ANO.sqlite trabalho/$ANO/pdfs
+      - name: Guardar no acervo (se mudou)
+        run: |
+          [ -f trabalho/$ANO/doe-$ANO.sqlite.mudou ] || exit 0
+          if [ "$(cat trabalho/$ANO/doe-$ANO.sqlite.mudou)" != "0" ]; then
+            gh release upload acervo-$ANO --clobber trabalho/$ANO/doe-$ANO.sqlite
+          fi
+
+  publicar:
+    needs: reler
+    if: always()
+    uses: ./.github/workflows/_publicar.yml
+    secrets: inherit

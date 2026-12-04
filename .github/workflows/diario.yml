@@ -2,14 +2,17 @@
 name: Atualização diária
 
 on:
-  schedule:
-    - cron: "17 10 * * *"   # 10:17 UTC = 06:17 em Roraima
+  schedule:  # o GitHub às vezes atrasa ou pula horários: 3 tentativas por dia (sem edição nova, nada muda)
+    - cron: "17 10 * * *"   # 06:17 em Roraima
+    - cron: "47 13 * * *"   # 09:47
+    - cron: "17 20 * * *"   # 16:17
   workflow_dispatch:
 
 permissions:
   contents: write
   pages: write
   id-token: write
+  actions: write
 
 jobs:
   anos:
@@ -24,6 +27,17 @@ jobs:
           # nos primeiros 15 dias do ano, confere também o ano anterior (edições de fim de dezembro)
           if [ "$((10#$dia))" -le 15 ]; then lista="[\"$ano\",\"$((ano-1))\"]"; else lista="[\"$ano\"]"; fi
           echo "lista=$lista" >> "$GITHUB_OUTPUT"
+
+  # Em repositório público sem movimento por 60 dias, o GitHub desliga os agendamentos. Isto os mantém ativos.
+  manter-ativo:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: |
+          for w in diario.yml acervo-automatico.yml consolidar.yml; do
+            gh api -X PUT "repos/${{ github.repository }}/actions/workflows/$w/enable" || true
+          done
 
   processar:
     needs: anos

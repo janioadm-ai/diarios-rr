@@ -15,6 +15,9 @@ permissions:
 jobs:
   montar:
     runs-on: ubuntu-latest
+    concurrency:  # uma publicação por vez; se chegarem várias, vale a mais recente
+      group: publicar-site
+      cancel-in-progress: false
     outputs:
       destino: ${{ steps.publicar.outputs.destino }}
     env:
@@ -73,15 +76,28 @@ jobs:
             echo "destino=github" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Página de redirecionamento (endereço antigo -> Cloudflare)
+        if: steps.publicar.outputs.destino == 'cloudflare'
+        run: |
+          mkdir -p redirecionar
+          for f in index.html 404.html; do
+            cat > redirecionar/$f <<'HTML'
+          <!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Consulte o DOE</title>
+          <meta http-equiv="refresh" content="0; url=https://${{ vars.CF_PAGES_PROJETO || 'diarios-rr' }}.pages.dev/">
+          <link rel="canonical" href="https://${{ vars.CF_PAGES_PROJETO || 'diarios-rr' }}.pages.dev/"></head>
+          <body style="font-family:Roboto,Arial,sans-serif;text-align:center;padding:60px">
+          <p>O Consulte o DOE mudou de endereço: <a href="https://${{ vars.CF_PAGES_PROJETO || 'diarios-rr' }}.pages.dev/">${{ vars.CF_PAGES_PROJETO || 'diarios-rr' }}.pages.dev</a></p></body></html>
+          HTML
+          done
+
       - name: Preparar pacote do GitHub Pages
-        if: steps.publicar.outputs.destino == 'github'
         uses: actions/upload-pages-artifact@v3
         with:
-          path: publicar
+          path: ${{ steps.publicar.outputs.destino == 'cloudflare' && 'redirecionar' || 'publicar' }}
 
   github-pages:
     needs: montar
-    if: needs.montar.outputs.destino == 'github'
+    if: needs.montar.outputs.destino != ''
     runs-on: ubuntu-latest
     environment:
       name: github-pages

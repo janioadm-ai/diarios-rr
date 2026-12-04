@@ -64,7 +64,7 @@ CABECALHOS = [  # (padrão no início da linha, espécie provisória)
 ]
 RX_CABECALHO = re.compile(
     r"^[ \t]*(?P<tipo>" + "|".join(f"(?:{p})" for p, _ in CABECALHOS) + r")\b(?P<resto>[^\n]{0,600})$", re.M)
-RX_DATA_CAB = re.compile(r"\d{1,2}[º°o]?\s+(?:DE|de)\s+[A-Za-zÇçÃãÉéÊêÍíÓóÔôÚú]+\s*(?:DE|de)\s+\d{4}\.?"
+RX_DATA_CAB = re.compile(r"(?:,?\s*(?:DE|de|De)\s+)?\d{1,2}[º°o]?\s+(?:DE|de)\s+[A-Za-zÇçÃãÉéÊêÍíÓóÔôÚú]+\s*(?:DE|de)\s+\d{4}\.?"
                          r"|\d{1,2}[./]\d{1,2}[./]\d{4}\.?")
 RX_PREAMBULO = re.compile(r"\s(?:O|A|AO|Ao|O\(A\))\s+(?:[A-ZÀ-Ý][A-Za-zÀ-ú\-]+)|\sRESOLVE|\sCONSIDERANDO|\sno uso d")
 
@@ -91,11 +91,11 @@ RX_FIM_EMENTA = re.compile(
     r"COMANDANTE|DEFENSOR|REITOR|DELEGAD|CHEFE|SUPERINTENDENTE|COORDENADOR|ASSEMBLEIA|CONSELHO|PREFEIT|CORREGEDOR|"
     r"Governador|Vice|Secret[áa]ri|Presidente|Diretor|Procurador|Controlador|Comandante|Defensor|Reitor|Delegad|"
     r"Chefe|Superintendente|Coordenador|Corregedor|Prefeit)"
-    r"|^\s*(?:CONSIDERANDO|Considerando|RESOLVE|Resolve|DECRETA|Decreta|Art\.?\s*1|ART\.?\s*1|Fa[çc]o saber|FA[ÇC]O SABER|"
+    r"|^\s*(?:CONSIDERANDO|Considerando|RESOLVE|R E S O L V E|Resolve|DECRETA|Decreta|Art\.?\s*1|ART\.?\s*1|Fa[çc]o saber|FA[ÇC]O SABER|"
     r"Processo|PROCESSO|Partes|PARTES|Objeto|OBJETO|CONTRATANTE|Contratante)", re.M)
 RX_LOCAL_DATA = re.compile(r"^\s*(?:BOA\s+VISTA|Boa\s+Vista|Palácio|PAL[ÁA]CIO)[^\n]{0,80}?\d{4}\.?[ \t]*$\n?", re.M)
 RX_ART1 = re.compile(r"\bArt(?:igo)?\.?\s*1(?:\s*[º°o]|(?=[\s.\-–]))(?!\d)\s*\.?\s*[-–]?\s*", re.I)
-RX_RESOLVE = re.compile(r"\b(?:RESOLVE|Resolve|resolve|DECRETA|Decreta|decreta)\s*:?\s*")
+RX_RESOLVE = re.compile(r"\b(?:R\s?E\s?S\s?O\s?L\s?V\s?E|Resolve|resolve|D\s?E\s?C\s?R\s?E\s?T\s?A|Decreta|decreta)\b\s*:?\s*")
 RX_SIGLAS = re.compile(r"[/\-–]\s*([A-Z][A-Z0-9]{1,12})")
 RX_SUFIXO = re.compile(r"N\S*\s*[\d.]+\s*[-–]\s*([A-Z])\b")
 RX_SECAO = re.compile(r"^[ \t]*(?:SECRETARIA|INSTITUTO|FUNDA[ÇC][ÃA]O|POL[ÍI]CIA|CORPO|DEPARTAMENTO|AG[ÊE]NCIA|"
@@ -103,7 +103,7 @@ RX_SECAO = re.compile(r"^[ \t]*(?:SECRETARIA|INSTITUTO|FUNDA[ÇC][ÃA]O|POL[ÍI]
                       r"MINIST[ÉE]RIO|TRIBUNAL|ASSEMBLEIA|JUNTA|IMPRENSA|ESCOLA|HOSPITAL|CENTRO|[A-Z]{3,10}[ \t]*$)"
                       r"[^\n]{0,110}$", re.M)
 # cabeçalho e rodapé de cada página do DOE (não fazem parte dos atos)
-RX_TOPO = re.compile(r"^[^\n]*Edi[çc][ãa]o\s*N[°º.]*\s*:?\s*\d+[^\n]*P[áa]gina\s+\d+\s+de\s+\d+[^\n]*$", re.M)
+RX_TOPO = re.compile(r"^[^\n]*Edi[çc][ãa]o\s*N[°º.]*\s*:?\s*\d+[^\n]*P[áa]gina\s+\d+(?:\s+de\s+\d+)?[^\n]*$", re.M)
 RX_RODAPE = re.compile(r"^[^\n]*(?:imprensaoficial\.rr\.gov\.br|Sum[áa]rio\s*$)[^\n]*$", re.M)
 RX_MARCA_DAGUA = re.compile(r"(?<=[a-zà-ú,.;])\s*IMPRENSA\s*(?=[a-zà-ú])|\s{2,}IMPRENSA\s{2,}|IMPRENSA(?=[a-zà-ú])"
                             r"|(?:IMPRENSA\s*)?(?:\d{1,4}\s*)?OFICIAL\s*D\s*O\s+E\s*S\s*T\s*A\s*D\s*O"

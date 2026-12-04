@@ -23,7 +23,7 @@ import pymupdf as fitz  # PyMuPDF
 import requests
 
 sys.path.insert(0, str(Path(__file__).parent))
-from comum import BASE_URL, Classificador, abrir_banco, achar_edicao  # noqa: E402
+from comum import BASE_URL, Classificador, abrir_banco, achar_edicao, texto_pagina  # noqa: E402
 
 CABECALHOS = {"User-Agent": "Mozilla/5.0 (pesquisa-doe-rr; coleta educada, 1 req/s)"}
 PAUSA = float(os.environ.get("DOE_PAUSA", "1.2"))
@@ -245,8 +245,7 @@ def main():
             usou_ocr = int(aplicar_ocr(destino))
             doc = fitz.open(destino)
 
-        textos = [re.sub(r"[ \t]{2,}", " ", re.sub(r"[ \t]+\n", "\n", p.get_text("text", sort=True))).strip()
-                  for p in doc]
+        textos = [texto_pagina(p) for p in doc]  # ordem de leitura (trata diários em duas colunas)
         doc.close()
         sha = hashlib.sha256(destino.read_bytes()).hexdigest()
         url_copia = (f"https://github.com/{repo}/releases/download/acervo-{ano}/{arquivo}"
