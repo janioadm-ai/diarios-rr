@@ -14,6 +14,7 @@ import json
 import os
 import shutil
 import subprocess
+import time
 import sys
 from pathlib import Path
 
@@ -73,7 +74,14 @@ def main():
         site = tmp / nome_site
         shutil.move(origem, site)
         (tmp / nome_marca).write_text(json.dumps(esperado))
-        subprocess.run(["gh", "release", "upload", tag, "--clobber", str(site), str(tmp / nome_marca)], check=True)
+        # guardar é só um atalho para as próximas publicações: tenta 3 vezes e, se falhar, segue sem ele
+        for tentativa in range(3):
+            r = subprocess.run(["gh", "release", "upload", tag, "--clobber", str(site), str(tmp / nome_marca)])
+            if r.returncode == 0:
+                break
+            time.sleep(20 * (tentativa + 1))
+        else:
+            print(f"::warning::{ano}: não consegui guardar o banco pronto no acervo; será refeito na próxima publicação")
         shutil.move(site, destino)
         print(f"{ano}: {n} atos separados e guardados para as próximas publicações")
     shutil.rmtree(tmp, ignore_errors=True)
