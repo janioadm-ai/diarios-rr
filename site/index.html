@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>DOE-RR Digital · Pesquisa documental</title>
+<title>Consulte o DOE · Consulta rápida de atos oficiais</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,300;0,400;0,500;0,700;0,900;1,300&display=swap" rel="stylesheet">
@@ -28,6 +28,16 @@
   .linhas span:nth-child(4){width:10px;background:#d62b2b}
   .subtitulo{margin:0;font-size:13px;letter-spacing:2.4px;text-transform:uppercase;color:var(--suave)}
   .subtitulo b{color:#0b4ea2;font-weight:500}
+  .fonte-topo{margin:8px 0 0;font-size:12.5px;color:var(--suave)}
+  .fonte-topo a,.rodape a{color:var(--azul);text-decoration:none}
+  .fonte-topo a:hover,.rodape a:hover{text-decoration:underline}
+  .rodape{margin-top:44px;border-top:1px solid #e8eaed;padding:22px 0 6px;font-size:12.5px;color:var(--suave);line-height:1.6;text-align:center}
+  .rodape p{margin:0 0 8px}
+  .rodape .autor{color:var(--texto);font-size:13px}
+  .rodape .ia{font-style:italic}
+  .rodape .acervo{margin:14px 0 0}
+  .filtros optgroup{font-weight:700;color:#0a2f6b}
+  .trecho-ato{background:#f8f9fa;border-left:3px solid #f4c20d;border-radius:4px;padding:8px 12px;margin:6px 0 8px;font-size:13.5px;line-height:1.55;white-space:pre-line}
   .busca{display:flex;align-items:center;border:1px solid var(--borda);border-radius:28px;padding:6px 6px 6px 18px;box-shadow:0 1px 6px rgba(32,33,36,.12);max-width:660px;margin:0 auto 22px}
   .busca:focus-within{box-shadow:0 1px 8px rgba(26,115,232,.35)}
   .busca svg{flex:none;color:var(--suave)}
@@ -78,9 +88,11 @@
 <header><span id="usuario"></span></header>
 <main>
   <div class="marca">
-    <h1 class="logo"><span class="doe">DOE-RR</span><span class="dig">Digital</span></h1>
+    <h1 class="logo"><span class="dig">Consulte o</span><span class="doe">DOE</span></h1>
     <div class="linhas" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
-    <p class="subtitulo">Diário Oficial do Estado de Roraima · <b>Pesquisa documental</b></p>
+    <p class="subtitulo"><b>Consulta rápida de atos oficiais</b></p>
+    <p class="fonte-topo">Diário Oficial do Estado de Roraima · fonte oficial:
+      <a href="https://www.imprensaoficial.rr.gov.br/" target="_blank" rel="noopener">imprensaoficial.rr.gov.br</a></p>
   </div>
 
   <form id="form" class="busca" autocomplete="off">
@@ -94,6 +106,11 @@
     <label>Órgão (menção)<select id="orgao"><option value="">Todos</option></select></label>
     <label>Categoria<select id="categoria"><option value="">Todas</option></select></label>
     <label>Tipo de ato<select id="tipo"><option value="">Todos</option></select></label>
+    <label>Natureza<select id="natureza">
+      <option value="rel">Relevantes (sem rotinas)</option>
+      <option value="todos">Todos (com rotinas)</option>
+      <option value="rot">Só rotinas de pessoal</option>
+    </select></label>
     <label>De<input id="de" type="date"></label>
     <label>Até<input id="ate" type="date"></label>
     <label>Correspondência<select id="modo">
@@ -112,7 +129,8 @@
       <option value="relevancia">Mais relevantes (por ano)</option>
     </select></label>
   </div>
-  <p class="nota">Os filtros classificatórios são estimativas; use "Todas" para conferir ocorrências não classificadas.
+  <p class="nota"><b>Tipo de ato</b> e <b>Natureza</b> valem para a lista de atos (rotinas = férias, viagens, diárias, licenças, substituições, frequência e vida funcional).
+    Área, órgão e categoria são estimativas por menção; use "Todas" para conferir ocorrências não classificadas.
     Dicas: <b>-palavra</b> exclui um termo; <b>palav*</b> busca pelo começo da palavra; acentos são ignorados.</p>
 
   <section class="baixar" id="baixar" aria-label="Baixar ano completo">
@@ -127,7 +145,14 @@
   <div id="resumo" class="resumo"></div>
   <div id="resultados"></div>
   <button id="mais" class="mais" hidden>Carregar mais resultados</button>
-  <p id="acervo" class="acervo"></p>
+  <footer class="rodape">
+    <p><b>Fonte oficial:</b> <a href="https://www.imprensaoficial.rr.gov.br/" target="_blank" rel="noopener">Imprensa Oficial do Estado de Roraima</a>.
+      Ferramenta independente de consulta, sem vínculo com a Imprensa Oficial; para fins legais, confira sempre a publicação original.</p>
+    <p class="autor">Criado por <a href="https://sites.google.com/view/marcioazevedo/in%C3%ADcio" target="_blank" rel="noopener"><b>Márcio Jânio Campos de Azevedo</b></a>,
+      servidor público do Estado de Roraima desde 2022 e Administrador desde 2008.</p>
+    <p class="ia">Estruturação técnica e desenvolvimento com apoio do Claude (IA da Anthropic), a partir das especificações do autor.</p>
+    <p id="acervo" class="acervo"></p>
+  </footer>
 </main>
 
 <script src="lib/index.js"></script>
@@ -182,7 +207,7 @@ async function consultarAno(ano, f, offset){
   const db = (await banco(ano)).db;
   const w = [], p = [];
   if(f.de > `${ano}-01-01` || f.ate < `${ano}-12-31`){ w.push("m.data BETWEEN ? AND ?"); p.push(f.de, f.ate); }
-  for(const [col, val] of [["areas", f.area], ["orgaos", f.orgao], ["categorias", f.categoria], ["tipos", f.tipo]]){
+  for(const [col, val] of [["areas", f.area], ["orgaos", f.orgao], ["categorias", f.categoria]]){
     if(val){ w.push(`m.${col} LIKE ?`); p.push(`%|${val}|%`); }
   }
   const cols = `m.id, m.data, m.pagina, m.orgaos, m.areas, m.categorias, m.tipos,
@@ -219,29 +244,57 @@ async function consultarAno(ano, f, offset){
 async function consultarAtos(ano, f, offset){
   const db = (await banco(ano)).db;
   const w = [], p = [];
-  if(f.de > `${ano}-01-01` || f.ate < `${ano}-12-31`){ w.push("a.data BETWEEN ? AND ?"); p.push(f.de, f.ate); }
-  if(f.tipo){ w.push("a.tipo = ?"); p.push(f.tipo); }
+  // período: converte as datas em faixa de ids (os atos são numerados em ordem de data) — usa os índices
+  if(f.de > `${ano}-01-01` || f.ate < `${ano}-12-31`){
+    const [fx] = await db.query("SELECT MIN(id) AS a, MAX(id) AS b FROM atos WHERE data BETWEEN ? AND ?", [f.de, f.ate]);
+    if(!fx || fx.a == null) return [];
+    w.push("a.id BETWEEN ? AND ?"); p.push(fx.a, fx.b);
+  }
+  if(f.tipo.startsWith("g:")){ w.push("a.especie = ?"); p.push(f.tipo.slice(2)); }
+  else if(f.tipo){ w.push("a.tipo = ?"); p.push(f.tipo); }
+  if(f.natureza === "rel") w.push("a.rotina = ''");
+  else if(f.natureza === "rot") w.push("a.rotina <> ''");
+  else if(f.natureza.startsWith("r:")){ w.push("a.rotina = ?"); p.push(f.natureza.slice(2)); }
   if(f.orgao){ w.push("a.orgao LIKE ?"); p.push(`%|${f.orgao}|%`); }
   let joinMeta = "";
   for(const [col, val] of [["areas", f.area], ["categorias", f.categoria]]){
     if(val){ joinMeta = "JOIN meta m ON m.id = a.meta_id"; w.push(`m.${col} LIKE ?`); p.push(`%|${val}|%`); }
   }
   const desc = f.ordem !== "antigos";
-  const cols = `a.id, a.data, a.data_ato, a.tipo, a.orgao, a.pagina, a.meta_id,
+  const cols = `a.id, a.data, a.data_ato, a.especie, a.tipo, a.rotina, a.orgao, a.pagina, a.meta_id, a.cabecalho, a.ementa,
     e.edicao, e.paginas AS total, e.url_original, e.url_copia, e.ocr`;
-  if(f.exprAtos){
+  let ids;
+  if(f.expr){  // busca no texto inteiro de cada ato (índice próprio)
     const ordem = f.ordem === "relevancia" ? "bm25(atos_busca)" : `atos_busca.rowid ${desc ? "DESC" : "ASC"}`;
-    return db.query(`SELECT ${cols},
-        highlight(atos_busca, 0, '${MARCA_A}', '${MARCA_B}') AS cabecalho,
-        highlight(atos_busca, 1, '${MARCA_A}', '${MARCA_B}') AS ementa
-      FROM atos_busca JOIN atos a ON a.id = atos_busca.rowid JOIN edicoes e ON e.id = a.edicao_id ${joinMeta}
+    ids = (await db.query(`SELECT atos_busca.rowid AS id FROM atos_busca JOIN atos a ON a.id = atos_busca.rowid ${joinMeta}
       WHERE atos_busca MATCH ? ${w.length ? "AND " + w.join(" AND ") : ""}
-      ORDER BY ${ordem} LIMIT ${POR_VEZ} OFFSET ${offset}`, [f.exprAtos, ...p]);
+      ORDER BY ${ordem} LIMIT ${POR_VEZ} OFFSET ${offset}`, [f.expr, ...p])).map(r => r.id);
+  } else {
+    ids = (await db.query(`SELECT a.id FROM atos a ${joinMeta} ${w.length ? "WHERE " + w.join(" AND ") : ""}
+      ORDER BY a.id ${desc ? "DESC" : "ASC"} LIMIT ${POR_VEZ} OFFSET ${offset}`, p)).map(r => r.id);
   }
-  return db.query(`SELECT ${cols}, a.cabecalho, a.ementa
-    FROM atos a JOIN edicoes e ON e.id = a.edicao_id ${joinMeta}
-    ${w.length ? "WHERE " + w.join(" AND ") : ""}
-    ORDER BY a.id ${desc ? "DESC" : "ASC"} LIMIT ${POR_VEZ} OFFSET ${offset}`, p);
+  if(!ids.length) return [];
+  const linhas = await db.query(`SELECT ${cols} FROM atos a JOIN edicoes e ON e.id = a.edicao_id
+    WHERE a.id IN (${ids.map(Number).join(",")})`, []);
+  const pos = new Map(ids.map((id, i) => [id, i]));
+  return linhas.sort((a, b) => pos.get(a.id) - pos.get(b.id));
+}
+
+// ---- destaque das palavras buscadas (ignora acentos e maiúsculas)
+const ACENTOS = {a:"aáàâãä", e:"eéèêë", i:"iíìîï", o:"oóòôõö", u:"uúùûü", c:"cç", n:"nñ"};
+function regexTermos(q, modo){
+  const partes = modo === "exata" ? [q.replace(/"/g, "").trim()] : (q.match(/-?"[^"]+"|\S+/g) || []);
+  const pats = partes.filter(t => t && !t.startsWith("-")).map(t => {
+    t = t.replace(/^"|"$/g, "").replace(/\*$/, "").trim();
+    return t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/\s+/).filter(Boolean)
+      .map(w => [...w].map(ch => ACENTOS[ch] ? `[${ACENTOS[ch]}]` : ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(""))
+      .join("\\s+");
+  }).filter(Boolean);
+  return pats.length ? new RegExp(`(${pats.join("|")})`, "gi") : null;
+}
+function destacar(texto, rx){
+  const t = esc(texto);
+  return rx ? t.replace(rx, "<mark>$1</mark>") : t;
 }
 
 // Busca antecipada: enquanto mostra um ano, já consulta os próximos em paralelo
@@ -261,22 +314,43 @@ function chips(r){
 
 function marcar(t){ return esc(t).replaceAll(MARCA_A, "<mark>").replaceAll(MARCA_B, "</mark>"); }
 
-function desenharAto(r){
+function desenharAto(r, ano){
   const div = document.createElement("div");
   div.className = "res ato";
+  const rx = estado && estado.rx;
   const orgs = (r.orgao || "").split("|").filter(Boolean).map(o => `<span class="chip">${esc(o)}</span>`).join("");
   const ed = r.edicao ? `Ed. ${esc(r.edicao)}` : "Diário Oficial";
+  const noTitulo = rx && (new RegExp(rx.source, "i").test(r.cabecalho) || new RegExp(rx.source, "i").test(r.ementa));
   div.innerHTML = `
-    <div class="titulo">${marcar(r.cabecalho)}</div>
-    <div class="ementa">${marcar(r.ementa)}</div>
-    <div class="chips"><span class="chip">${esc(r.tipo)}</span>${orgs}${r.ocr ? `<span class="chip ocr" title="Texto lido de imagem">OCR</span>` : ""}</div>
+    <div class="titulo">${destacar(r.cabecalho, rx)}</div>
+    <div class="ementa">${destacar(r.ementa, rx)}</div>
+    <div class="chips"><span class="chip">${esc(r.tipo)}</span>${r.rotina ? `<span class="chip ocr" title="Rotina de pessoal">Rotina · ${esc(r.rotina)}</span>` : ""}${orgs}${r.ocr ? `<span class="chip ocr" title="Texto lido de imagem">OCR</span>` : ""}</div>
     <div class="onde">
       <span>${ed}, pág. ${r.pagina} · DOE de ${dataBR(r.data)}</span>
       <span class="acoes">
         <a href="${esc(r.url_original)}#page=${r.pagina}" target="_blank" rel="noopener">Abrir no diário (pág. ${r.pagina})</a>
         ${r.url_copia ? `<a href="${esc(r.url_copia)}" target="_blank" rel="noopener">Cópia de segurança</a>` : ""}
+        ${rx && !noTitulo ? `<button type="button" data-trecho>Ver onde aparece o termo</button>` : ""}
       </span>
     </div>`;
+  const bt = div.querySelector("[data-trecho]");
+  if(bt) bt.onclick = async () => {
+    bt.textContent = "Carregando…";
+    const db = (await banco(ano)).db;
+    const pags = await db.query("SELECT texto FROM conteudo WHERE id IN (?, ?) ORDER BY id", [r.meta_id, r.meta_id + 1]);
+    const texto = pags.map(x => x.texto).join("\n");
+    const ini = texto.indexOf(r.cabecalho.slice(0, 20));
+    const alvo = new RegExp(rx.source, "i");
+    const m = alvo.exec(texto.slice(Math.max(ini, 0)));
+    const box = document.createElement("div");
+    box.className = "trecho-ato";
+    if(m){
+      const p0 = Math.max(ini, 0) + m.index;
+      const pedaco = texto.slice(Math.max(0, p0 - 220), p0 + 320).replace(/[ \t]{2,}/g, " ");
+      box.innerHTML = "…" + destacar(pedaco, rx) + "…";
+    } else box.textContent = "O termo está no texto deste ato, nas páginas seguintes. Abra o diário para ver.";
+    bt.replaceWith(box);
+  };
   $("#resultados").appendChild(div);
 }
 
@@ -326,7 +400,7 @@ async function continuar(){
       s.i++; s.offset = 0; continue;
     }
     if(estado !== meu) return; // nova pesquisa começou
-    linhas.forEach(r => s.atos ? desenharAto(r) : desenhar(r, ano));
+    linhas.forEach(r => s.atos ? desenharAto(r, ano) : desenhar(r, ano));
     novos += linhas.length; s.total += linhas.length;
     if(linhas.length < POR_VEZ){ s.i++; s.offset = 0; } else { s.offset += POR_VEZ; }
   }
@@ -336,6 +410,11 @@ async function continuar(){
      <span class="modo">· mostrando ${s.atos ? "atos" : "páginas"} — <button type="button" id="trocar">ver ${s.atos ? "páginas do diário" : "atos"}</button></span></span>
      <span>${s.fila.length} ano(s) no período</span>`;
   $("#trocar").onclick = () => { $("#ver").value = outro; pesquisar(); };
+  if(s.atos && s.f.natureza === "rel"){
+    $("#resumo").firstElementChild.insertAdjacentHTML("beforeend",
+      ` <span class="modo">· rotinas de pessoal ocultas — <button type="button" id="incluirRot">incluir rotinas</button></span>`);
+    $("#incluirRot").onclick = () => { $("#natureza").value = "todos"; pesquisar(); };
+  }
   if(!s.total) $("#resultados").innerHTML = `<div class="vazio">Nada encontrado. Tente outras palavras, "Qualquer palavra" ou um período maior.</div>`;
   $("#mais").hidden = acabou;
 }
@@ -347,22 +426,22 @@ function pesquisar(ev){
     area: $("#area").value, orgao: $("#orgao").value, categoria: $("#categoria").value, tipo: $("#tipo").value,
     de: $("#de").value || "1900-01-01", ate: $("#ate").value || "2999-12-31", ordem: $("#ordem").value
   };
-  if(!f.expr && !f.area && !f.orgao && !f.categoria && !f.tipo && !$("#de").value){
+  f.natureza = $("#natureza").value;
+  if(!f.expr && !f.area && !f.orgao && !f.categoria && !f.tipo && !$("#de").value && f.natureza === "rel"){
     $("#resultados").innerHTML = `<div class="vazio">Digite um termo ou escolha ao menos um filtro.</div>`;
     return;
   }
   f.tipo = $("#tipo").value;
-  f.exprAtos = f.expr;
   const ver = $("#ver").value;
-  const atos = ver === "atos" || (ver === "auto" && (!f.expr || !!f.tipo));
+  const atos = ver === "atos" || (ver === "auto" && (!f.expr || !!f.tipo || f.natureza !== "rel"));
   const a1 = +f.de.slice(0,4), a2 = +f.ate.slice(0,4);
   let fila = ANOS.map(a => a.ano).filter(a => a >= a1 && a <= a2);
   if(f.ordem === "antigos") fila.sort((a,b) => a-b); else fila.sort((a,b) => b-a);
   $("#resultados").innerHTML = "";
   if(atos) fila = fila.filter(a => infoAno(a).atos > 0);
-  estado = {f, fila, i: 0, offset: 0, total: 0, cache: new Map(), atos};
+  estado = {f, fila, i: 0, offset: 0, total: 0, cache: new Map(), atos, rx: regexTermos($("#q").value, $("#modo").value)};
   const params = new URLSearchParams({q: $("#q").value, area: f.area, orgao: f.orgao, categoria: f.categoria,
-    tipo: f.tipo, de: $("#de").value, ate: $("#ate").value, modo: $("#modo").value, ordem: f.ordem, ver});
+    tipo: f.tipo, natureza: f.natureza, de: $("#de").value, ate: $("#ate").value, modo: $("#modo").value, ordem: f.ordem, ver});
   history.replaceState(null, "", "?" + params);
   continuar();
 }
@@ -375,10 +454,14 @@ function preencher(id, obj){
 
 (async function iniciar(){
   try{
-    const [anos, cl] = await Promise.all([fetch("anos.json").then(r => r.json()), fetch("classificacao.json").then(r => r.json())]);
+    const [anos, cl, tx] = await Promise.all([fetch("anos.json").then(r => r.json()), fetch("classificacao.json").then(r => r.json()),
+      fetch("tipos.json").then(r => r.json()).catch(() => ({grupos: [], rotinas: []}))]);
     ANOS = anos;
     setTimeout(() => window.dispatchEvent(new Event("acervo-pronto")), 0);
-    preencher("area", cl.areas); preencher("orgao", cl.orgaos); preencher("categoria", cl.categorias); preencher("tipo", cl.tipos);
+    preencher("area", cl.areas); preencher("orgao", cl.orgaos); preencher("categoria", cl.categorias);
+    $("#tipo").insertAdjacentHTML("beforeend", tx.grupos.map(([g, ts]) =>
+      `<optgroup label="${esc(g)}"><option value="g:${esc(g)}">${esc(g)} — todos</option>${ts.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join("")}</optgroup>`).join(""));
+    $("#natureza").insertAdjacentHTML("beforeend", `<optgroup label="Rotinas por assunto">${tx.rotinas.map(r => `<option value="r:${esc(r)}">— ${esc(r)}</option>`).join("")}</optgroup>`);
     if(ANOS.length){
       const ini = ANOS[ANOS.length-1].inicio, fim = ANOS[0].fim;
       $("#de").min = ini; $("#ate").max = fim;
@@ -389,8 +472,8 @@ function preencher(id, obj){
       $("#acervo").textContent = "O acervo ainda está sendo montado. Volte mais tarde.";
     }
     const u = new URLSearchParams(location.search);
-    for(const k of ["q","area","orgao","categoria","tipo","de","ate","modo","ordem","ver"]) if(u.get(k)) $("#" + k).value = u.get(k);
-    if(u.get("q") || u.get("orgao") || u.get("tipo") || u.get("de")) pesquisar();
+    for(const k of ["q","area","orgao","categoria","tipo","natureza","de","ate","modo","ordem","ver"]) if(u.get(k)) $("#" + k).value = u.get(k);
+    if(u.get("q") || u.get("orgao") || u.get("tipo") || u.get("de") || (u.get("natureza") && u.get("natureza") !== "rel")) pesquisar();
   }catch(e){
     $("#resultados").innerHTML = `<div class="erro">Não consegui carregar o acervo (${esc(e.message)}).</div>`;
   }
@@ -427,7 +510,7 @@ fetch("downloads.json", {cache: "no-store"}).then(r => r.ok ? r.json() : []).the
 }).catch(() => { $("#baixar").hidden = true; });
 $("#anoPdf").addEventListener("change", desenharPdfs);
 });
-["area","orgao","categoria","tipo","ordem","modo","ver"].forEach(id => $("#" + id).addEventListener("change", () => { if(estado) pesquisar(); }));
+["area","orgao","categoria","tipo","natureza","ordem","modo","ver"].forEach(id => $("#" + id).addEventListener("change", () => { if(estado) pesquisar(); }));
 </script>
 </body>
 </html>

@@ -1,96 +1,177 @@
-"""Separa os ATOS (decretos, portarias, leis, extratos...) de cada edição do Diário Oficial.
+"""Separa e classifica os ATOS de cada edição do Diário Oficial (decretos, portarias, leis, extratos...).
 
-Cada ato vira uma linha da tabela `atos`: tipo, cabeçalho ("DECRETO Nº 41.610-E, DE 13 DE
-OUTUBRO DE 2026"), ementa (ou resumo), órgão, data do ato, edição e página. Assim o site
-consegue listar atos só por filtros (tipo, órgão, período), sem palavra-chave.
+Classificação baseada no Manual de Redação da Presidência da República (3ª ed., 2018), Parte II,
+caps. 19 a 25, adaptada à prática do DOE/RR:
+- Lei ordinária x Lei complementar (itens 20 e 21);
+- Decretos (item 24): singulares/de efeitos concretos (pessoal, abertura de crédito, desapropriação,
+  cessão de imóvel), regulamentares e autônomos. No DOE/RR o número traz o sufixo -P (pessoal) ou
+  -E (executivo), mas muitos -E também tratam de pessoal: por isso a classificação lê o conteúdo;
+- Portarias (item 25): organização e funcionamento (normativas) x questões de pessoal (sem ementa).
 
-Uso: python scripts/atos.py trabalho/2026/doe-2026.sqlite   (recria a tabela atos do banco)
+Cada ato recebe também uma "natureza": vazia (ato relevante) ou o tipo de ROTINA de pessoal
+(férias, viagens, licenças...), para o filtro "Natureza" do site.
+
+Uso: python scripts/atos.py trabalho/2026/doe-2026.sqlite   (recria as tabelas de atos do banco)
 """
+import bisect
 import re
 import sqlite3
 import sys
-import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from comum import Classificador, normalizar  # noqa: E402
 
-# Cabeçalho de ato: começo de linha, tipo em MAIÚSCULAS. (tipo canônico = rótulo do filtro "Tipo de ato")
-TIPOS = [
-    (r"LEI\s+COMPLEMENTAR", "Lei"),
-    (r"LEI", "Lei"),
-    (r"DECRETO", "Decreto"),
-    (r"PORTARIA(?:\s+CONJUNTA)?", "Portaria"),
-    (r"RESOLU[ÇC][ÃA]O(?:\s+CONJUNTA)?", "Resolução"),
-    (r"INSTRU[ÇC][ÃA]O\s+NORMATIVA", "Instrução Normativa"),
-    (r"EXTRATO\s+D[OEA]S?\s+TERMO\s+ADITIVO", "Termo aditivo"),
-    (r"(?:\d+[ºª°]?\s+)?TERMO\s+ADITIVO", "Termo aditivo"),
-    (r"EXTRATO\s+D[OEA]S?\s+CONV[ÊE]NIO", "Convênio"),
-    (r"EXTRATO\s+D[OEA]S?\s+(?:CONTRATO|ATA)", "Extrato de contrato"),
-    (r"ATA\s+DE\s+REGISTRO\s+DE\s+PRE[ÇC]OS", "Ata de registro de preços"),
-    (r"(?:AVISO|TERMO)\s+DE\s+(?:HOMOLOGA[ÇC][ÃA]O|ADJUDICA[ÇC][ÃA]O)", "Homologação / Adjudicação"),
-    (r"AVISO\s+DE\s+(?:LICITA[ÇC][ÃA]O|PREG[ÃA]O|ABERTURA|CHAMAMENTO|DISPENSA|CONCORR[ÊE]NCIA)", "Aviso de licitação"),
-    (r"ERRATA|RETIFICA[ÇC][ÃA]O|TORNAR\s+SEM\s+EFEITO", "Errata / Retificação"),
-    (r"EDITAL", "Edital"),
-    (r"CONV[ÊE]NIO", "Convênio"),
-    (r"AVISO|COMUNICADO", "Aviso / Comunicado"),
+# ---------------------------------------------------------------- taxonomia (fonte única do site)
+TAXONOMIA = [
+    ("Leis", ["Lei ordinária", "Lei complementar"]),
+    ("Decretos", ["Decreto regulamentar / normativo", "Decreto orçamentário (créditos)",
+                  "Decreto tributário / fiscal", "Decreto de calamidade / emergência",
+                  "Decreto de ponto facultativo / feriado", "Decreto de imóveis / desapropriação",
+                  "Decreto de pessoal", "Decreto legislativo (ALE)", "Decreto municipal", "Outros decretos"]),
+    ("Portarias", ["Portaria normativa", "Portaria de comissão / fiscalização", "Portaria de pessoal",
+                   "Portaria conjunta", "Outras portarias"]),
+    ("Normas de colegiados", ["Resolução", "Instrução normativa", "Deliberação"]),
+    ("Licitações e contratos", ["Aviso de licitação", "Dispensa / Inexigibilidade", "Homologação / Adjudicação",
+                                "Ata de registro de preços", "Extrato de contrato", "Termo aditivo",
+                                "Convênio / Parceria"]),
+    ("Editais", ["Edital de concurso / seleção", "Edital de convocação", "Edital de notificação / intimação",
+                 "Outros editais"]),
+    ("Outros", ["Errata / Retificação", "Aviso / Comunicado"]),
+]
+ROTINAS = ["Férias", "Viagens, afastamentos e diárias", "Licenças e readaptações",
+           "Frequência, jornada e dispensas", "Substituições", "Vida funcional (progressões, averbações, adicionais)"]
+ESPECIE_DE = {t: g for g, ts in TAXONOMIA for t in ts}
+
+# ---------------------------------------------------------------- reconhecimento do cabeçalho
+CABECALHOS = [  # (padrão no início da linha, espécie provisória)
+    (r"LEI\s+COMPLEMENTAR", "LEI_C"), (r"LEI", "LEI"),
+    (r"DECRETO\s+LEGISLATIVO", "DEC_LEG"), (r"DECRETO", "DECRETO"),
+    (r"PORTARIA\s+CONJUNTA", "PORT_CONJ"), (r"PORTARIA", "PORTARIA"),
+    (r"RESOLU[ÇC][ÃA]O(?:\s+CONJUNTA)?", "RESOLUCAO"), (r"INSTRU[ÇC][ÃA]O\s+NORMATIVA", "IN"),
+    (r"DELIBERA[ÇC][ÃA]O", "DELIBERACAO"),
+    (r"EXTRATO\s+D[OEA]S?\s+(?:\d+[ºª°]?\s+)?TERMO\s+ADITIVO", "ADITIVO"), (r"(?:\d+[ºª°]?\s+)?TERMO\s+ADITIVO", "ADITIVO"),
+    (r"EXTRATO\s+D[OEA]S?\s+(?:CONV[ÊE]NIO|TERMO\s+DE\s+(?:FOMENTO|COLABORA[ÇC][ÃA]O)|ACORDO)", "CONVENIO"),
+    (r"(?:AVISO|EXTRATO|TERMO)\s+D[EOA]S?\s+(?:DISPENSA|INEXIGIBILIDADE|RATIFICA[ÇC][ÃA]O)", "DISPENSA"),
+    (r"EXTRATO\s+D[OEA]S?\s+(?:CONTRATO|ATA)", "CONTRATO"),
+    (r"ATA\s+DE\s+REGISTRO\s+DE\s+PRE[ÇC]OS", "ATA_RP"),
+    (r"(?:AVISO|TERMO)\s+DE\s+(?:HOMOLOGA[ÇC][ÃA]O|ADJUDICA[ÇC][ÃA]O)", "HOMOLOGACAO"),
+    (r"AVISO\s+DE\s+(?:LICITA[ÇC][ÃA]O|PREG[ÃA]O|ABERTURA|CHAMAMENTO|CONCORR[ÊE]NCIA)", "LICITACAO"),
+    (r"ERRATA|RETIFICA[ÇC][ÃA]O|TORNAR\s+SEM\s+EFEITO", "ERRATA"),
+    (r"EDITAL", "EDITAL"),
+    (r"(?:TERMO\s+DE\s+)?CONV[ÊE]NIO|TERMO\s+DE\s+(?:FOMENTO|COLABORA[ÇC][ÃA]O)", "CONVENIO"),
+    (r"AVISO|COMUNICADO", "AVISO"),
 ]
 RX_CABECALHO = re.compile(
-    r"^[ \t]*(?P<tipo>" + "|".join(f"(?:{p})" for p, _ in TIPOS) + r")\b(?P<resto>[^\n]{0,180})$",
-    re.M)
-TIPO_ROTULO = [(re.compile(r"^(?:" + p + r")$"), rot) for p, rot in TIPOS]
-NUMERADOS = {"Lei", "Decreto", "Portaria", "Resolução", "Instrução Normativa"}
+    r"^[ \t]*(?P<tipo>" + "|".join(f"(?:{p})" for p, _ in CABECALHOS) + r")\b(?P<resto>[^\n]{0,600})$", re.M)
+RX_DATA_CAB = re.compile(r"\d{1,2}[º°o]?\s+(?:DE|de)\s+[A-Za-zÇçÃãÉéÊêÍíÓóÔôÚú]+\s*(?:DE|de)\s+\d{4}\.?"
+                         r"|\d{1,2}[./]\d{1,2}[./]\d{4}\.?")
+RX_PREAMBULO = re.compile(r"\s(?:O|A|AO|Ao|O\(A\))\s+(?:[A-ZÀ-Ý][A-Za-zÀ-ú\-]+)|\sRESOLVE|\sCONSIDERANDO|\sno uso d")
+
+
+def _separar_cabecalho(tipo, resto):
+    """Linhas longas trazem o preâmbulo junto: o cabeçalho vai até a data (ou até o preâmbulo)."""
+    linha = tipo + resto
+    m = RX_DATA_CAB.search(linha)
+    if m and m.end() < len(linha):
+        corte = m.end()
+    elif len(linha) > 140:
+        p = RX_PREAMBULO.search(linha, 12)
+        corte = p.start() if p else 180
+    else:
+        corte = len(linha)
+    return linha[:corte].strip(" ,;-–"), linha[corte:]
+CAB_ESPECIE = [(re.compile(r"^(?:" + p + r")$"), e) for p, e in CABECALHOS]
+NUMERADOS = {"LEI_C", "LEI", "DEC_LEG", "DECRETO", "PORT_CONJ", "PORTARIA", "RESOLUCAO", "IN", "DELIBERACAO"}
 RX_NUMERO = re.compile(r"^\s*(?:N\s*[º°o.]+|N[º°]|Nº|nº|n°|N\.º)\s*:?\s*\S", re.I)
-# onde a ementa termina: começo do texto dispositivo
+SEM_MINUSCULAS = re.compile(r"N\.?\s*[º°o]|n\.?\s*[º°o]|nº|n°")
+
 RX_FIM_EMENTA = re.compile(
-    r"^\s*(?:O|A|OS|AS)\s+(?:GOVERNADOR|VICE|SECRET[ÁA]RI|PRESIDENTE|DIRETOR|PROCURADOR|CONTROLADOR|"
-    r"COMANDANTE|DEFENSOR|REITOR|DELEGAD|CHEFE|SUPERINTENDENTE|COORDENADOR|ASSEMBLEIA|CONSELHO|PREFEIT)"
-    r"|^\s*(?:CONSIDERANDO|RESOLVE|DECRETA|Art\.?\s*1|ART\.?\s*1|Fa[çc]o saber|FA[ÇC]O SABER|Processo|PROCESSO|"
-    r"Partes|PARTES|Objeto|OBJETO|CONTRATANTE|Contratante)", re.M)
-MESES = {m: i for i, m in enumerate(
-    "JANEIRO FEVEREIRO MARCO ABRIL MAIO JUNHO JULHO AGOSTO SETEMBRO OUTUBRO NOVEMBRO DEZEMBRO".split(), 1)}
-RX_DATA_EXT = re.compile(r"(\d{1,2})[º°o]?\s+DE\s+([A-Z]+)\s+DE\s+(\d{4})")
-RX_DATA_NUM = re.compile(r"(\d{1,2})[./](\d{1,2})[./](\d{4})")
-RX_SIGLAS = re.compile(r"[/\-–]\s*([A-Z][A-Z0-9]{1,12})")
+    r"^\s*(?:O|A|OS|AS|O\(A\))\s+(?:GOVERNADOR|VICE|SECRET[ÁA]RI|PRESIDENTE|DIRETOR|PROCURADOR|CONTROLADOR|"
+    r"COMANDANTE|DEFENSOR|REITOR|DELEGAD|CHEFE|SUPERINTENDENTE|COORDENADOR|ASSEMBLEIA|CONSELHO|PREFEIT|CORREGEDOR|"
+    r"Governador|Vice|Secret[áa]ri|Presidente|Diretor|Procurador|Controlador|Comandante|Defensor|Reitor|Delegad|"
+    r"Chefe|Superintendente|Coordenador|Corregedor|Prefeit)"
+    r"|^\s*(?:CONSIDERANDO|Considerando|RESOLVE|Resolve|DECRETA|Decreta|Art\.?\s*1|ART\.?\s*1|Fa[çc]o saber|FA[ÇC]O SABER|"
+    r"Processo|PROCESSO|Partes|PARTES|Objeto|OBJETO|CONTRATANTE|Contratante)", re.M)
 RX_LOCAL_DATA = re.compile(r"^\s*(?:BOA\s+VISTA|Boa\s+Vista|Palácio|PAL[ÁA]CIO)[^\n]{0,80}?\d{4}\.?[ \t]*$\n?", re.M)
-RX_ART1 = re.compile(r"\bArt(?:igo)?\.?\s*1[º°o]?\s*\.?\s*[-–]?\s*", re.I)
-# só linhas que começam assim podem ser título de seção (órgão) — deixa a extração rápida
+RX_ART1 = re.compile(r"\bArt(?:igo)?\.?\s*1(?:\s*[º°o]|(?=[\s.\-–]))(?!\d)\s*\.?\s*[-–]?\s*", re.I)
+RX_RESOLVE = re.compile(r"\b(?:RESOLVE|Resolve|resolve|DECRETA|Decreta|decreta)\s*:?\s*")
+RX_SIGLAS = re.compile(r"[/\-–]\s*([A-Z][A-Z0-9]{1,12})")
+RX_SUFIXO = re.compile(r"N\S*\s*[\d.]+\s*[-–]\s*([A-Z])\b")
 RX_SECAO = re.compile(r"^[ \t]*(?:SECRETARIA|INSTITUTO|FUNDA[ÇC][ÃA]O|POL[ÍI]CIA|CORPO|DEPARTAMENTO|AG[ÊE]NCIA|"
                       r"COMPANHIA|PROCURADORIA|CONTROLADORIA|CASA|GOVERNADORIA|GABINETE|UNIVERSIDADE|DEFENSORIA|"
                       r"MINIST[ÉE]RIO|TRIBUNAL|ASSEMBLEIA|JUNTA|IMPRENSA|ESCOLA|HOSPITAL|CENTRO|[A-Z]{3,10}[ \t]*$)"
                       r"[^\n]{0,110}$", re.M)
-SEM_MINUSCULAS = re.compile(r"N\.?\s*[º°o]|n\.?\s*[º°o]|nº|n°")
-
-ESQUEMA_ATOS = """
-DROP TABLE IF EXISTS atos;
-DROP TABLE IF EXISTS atos_busca;
-CREATE TABLE atos (
-    id INTEGER PRIMARY KEY,
-    data TEXT NOT NULL,          -- data da edição (AAAA-MM-DD)
-    data_ato TEXT,               -- data escrita no cabeçalho, quando houver
-    tipo TEXT NOT NULL,          -- rótulo do filtro "Tipo de ato"
-    orgao TEXT DEFAULT '',       -- formato |SIGLA|
-    edicao_id INTEGER NOT NULL,
-    pagina INTEGER NOT NULL,
-    meta_id INTEGER,             -- página (meta.id) onde o ato começa
-    cabecalho TEXT,
-    ementa TEXT
-);
-CREATE INDEX ix_atos_data ON atos(data);
-CREATE INDEX ix_atos_tipo_data ON atos(tipo, data);
-CREATE VIRTUAL TABLE atos_busca USING fts5(
-    cabecalho, ementa, content='atos', content_rowid='id',
-    tokenize="unicode61 remove_diacritics 2"
-);
-"""
+# cabeçalho e rodapé de cada página do DOE (não fazem parte dos atos)
+RX_TOPO = re.compile(r"^[^\n]*Edi[çc][ãa]o\s*N[°º.]*\s*:?\s*\d+[^\n]*P[áa]gina\s+\d+\s+de\s+\d+[^\n]*$", re.M)
+RX_RODAPE = re.compile(r"^[^\n]*(?:imprensaoficial\.rr\.gov\.br|Sum[áa]rio\s*$)[^\n]*$", re.M)
+RX_MARCA_DAGUA = re.compile(r"(?<=[a-zà-ú,.;])\s*IMPRENSA\s*(?=[a-zà-ú])|\s{2,}IMPRENSA\s{2,}|IMPRENSA(?=[a-zà-ú])"
+                            r"|(?:IMPRENSA\s*)?(?:\d{1,4}\s*)?OFICIAL\s*D\s*O\s+E\s*S\s*T\s*A\s*D\s*O"
+                            r"(?:\s*D\s*E\s*R\s*O\s*R\s*A\s*I\s*M\s*A)?")
+MESES = {m: i for i, m in enumerate(
+    "JANEIRO FEVEREIRO MARCO ABRIL MAIO JUNHO JULHO AGOSTO SETEMBRO OUTUBRO NOVEMBRO DEZEMBRO".split(), 1)}
+RX_DATA_EXT = re.compile(r"(\d{1,2})[º°o]?\s+DE\s+([A-Z]+)\s+DE\s+(\d{4})")
+RX_DATA_NUM = re.compile(r"(\d{1,2})[./](\d{1,2})[./](\d{4})")
 
 
-def _rotulo(tipo_txt):
-    t = re.sub(r"\s+", " ", tipo_txt.strip().upper())
-    for rx, rot in TIPO_ROTULO:
-        if rx.match(t):
-            return rot
-    return None
+RX_NAO_EMENTA = re.compile(r"\bno uso d|atribui[çc][õo]es|\bRESOLVE\b|\bResolve\b|CONSIDERANDO|Considerando|"
+                           r"^\d|^[a-zà-ú]|^(?:O|A|Ao|AO)\s+(?:SECRET|Secret|PRESID|Presid|DIRET|Diret|GOVERN|Govern)")
+
+
+def R(p):
+    return re.compile(p)
+
+
+# ---------------------------------------------------------------- regras de classificação (texto normalizado)
+DEC_CALAMIDADE = R(r"CALAMIDADE|SITUACAO DE EMERGENCIA|ESTADO DE EMERGENCIA|EMERGENCIA EM SAUDE")
+DEC_ORCAMENTO = R(r"ABRE NO ORCAMENTO|CREDITO (?:SUPLEMENTAR|ESPECIAL|EXTRAORDINARIO|ADICIONAL)|REMANEJAD|"
+                  r"FICA DISTRIBUIDO|QUADRO DE DETALHAMENTO|TRANSPOSICAO|TRANSFERENCIA DE DOTAC|REMANEJAMENTO")
+DEC_FISCAL = R(r"BENEFICIOS? FISCA|\bICMS\b|\bIPVA\b|\bITCD\b|TRIBUT|ISENCAO|DIFERIMENTO|CREDITO PRESUMIDO|"
+               r"REGULAMENTO DO ICMS|CONVENIO ICMS|SUBSTITUICAO TRIBUTARIA")
+DEC_PONTO = R(r"PONTO FACULTATIVO|PONTO SERA FACULTATIVO|PONTO E FACULTATIVO|FERIADO|EXPEDIENTE NAS REPARTICOES|HORARIO DE EXPEDIENTE|EXPEDIENTE DOS ORGAOS")
+DEC_IMOVEL = R(r"DESAPROPRIA|UTILIDADE PUBLICA|INTERESSE SOCIAL|AFETACAO|DESAFETA|CESSAO DE USO|DOACAO DE (?:IMOVEL|AREA)|"
+               r"\bIMOVE(?:L|IS)\b|DECLARA AREA|PERMISSAO DE USO|CONCESSAO DE USO")
+VERBOS_PESSOAL = (r"CEDENCIA|NOMEAR|NOMEIA|EXONERAR|EXONERA|DECLARAR VAG|DECLARA VAG|DESIGNAR|DESIGNA|DISPENSAR|CESSAO|CEDER|"
+                  r"AUTORIZAR A CESSAO|PRORROGAR A CESSAO|INTERROMPER A CESSAO|PROGRESSAO|PROMOCAO|PROMOVER|REVERSAO|"
+                  r"REVERTER|REFORMA|AGREGACAO|AGREGAR|DECLARAR ESTAVE|TRANSFERE INTEGRANTE|TRANSFERIR PARA A RESERVA|"
+                  r"RESERVA REMUNERADA|APOSENTA|CONCEDER|LOTAR|RELOTAR|REMOVER|REDISTRIBU|RECONDUZ|ENQUADRAR|READAPTAR|"
+                  r"AVERBAR|HOMOLOGAR|INTERROMPER|SUSPENDER|ALTERAR O GOZO|REMARCAR|TORNAR PUBLICO|PUBLICAR OS RESULTADOS|"
+                  r"AUTORIZAR O AFASTAMENTO|AUTORIZAR A AUSENTAR|RETIFICAR|FICAM HOMOLOGADAS|EXCLUIR|INCLUIR|REINTEGRAR|"
+                  r"CONVOCAR O SERVIDOR|ATRIBUIR|ARBITRAR|PRORROGAR O PRAZO DE CESSAO|POSSE|RETROAGIR|DESTITU|"
+                  r"RECONHECER O TEMPO|TORNAR SEM EFEITO A NOMEACAO|FICA DESTITUID|ADMITIR|EFETIVAR|INCLUIR NO QUADRO")
+PESSOAL_INICIO = R(r"^(?:DISPOE SOBRE (?:A |O |AS |OS )?|FICA[M]? (?:AUTORIZAD[OA]S?|DESIGNAD[OA]S?|NOMEAD[OA]S?|"
+                   r"EXONERAD[OA]S?|DISPENSAD[OA]S?|CEDID[OA]S?|LOTAD[OA]S?|CONCEDID[OA]S?)\b.{0,60}?)?"
+                   r"(?:" + VERBOS_PESSOAL + r"|A SE AUSENTAR|A AUSENTAR|PARA RESPONDER|O DESLOCAMENTO|"
+                   r"AUTORIZAR A CONCESSAO|A PARTICIPAR)")
+NORMATIVO_INICIO = R(r"^(?:DISPOE|DISPOEM|INSTITUI|REGULAMENTA|APROVA|ESTABELECE|DELEGA|DEFINE|ALTERA|FIXA|DISCIPLINA|"
+                     r"CRIA|ATUALIZA|NORMATIZA|ACRESCENTA|REVOGA|PRORROGA|DECLARA|INSTITUEM|ORIENTA|PADRONIZA|"
+                     r"UNIFORMIZA|CONSOLIDA|RECONHECE|INSTAURA|REGULA|DA NOVA REDACAO|DISP)")
+PORT_COMISSAO = R(r"COMISSAO|FISCAL|GESTOR D[OE]S? CONTRATO|FISCALIZA|PREGOEIRO|AGENTE DE CONTRATACAO|"
+                  r"EQUIPE|GRUPO DE TRABALHO|COMITE|CONSELHO GESTOR|SINDICANCIA|PROCESSO ADMINISTRATIVO DISCIPLINAR")
+ROTINA_REGRAS = [
+    ("Substituições", R(r"INTERINAMENTE|EM SUBSTITUICAO|SUBSTITUTO EVENTUAL|RESPONDER (?:PELO|PELA|INTERINA)|"
+                        r"SUBSTITUIR\b.{0,80}(?:FERIAS|LICENCA|AFASTAMENTO|IMPEDIMENTO|AUSENCIA)")),
+    ("Férias", R(r"\bFERIAS\b|USUFRUTO|\bGOZO\b|ABONO PECUNIARIO|PERIODO AQUISITIVO")),
+    ("Viagens, afastamentos e diárias", R(r"\bDIARIAS?\b|AUSENTAR-SE|AUSENTAR SE|DESLOCAMENTO|VIAGE[MN]|PASSAGE(?:M|NS)|"
+                                          r"AUTORIZAR O AFASTAMENTO|AUTORIZA O AFASTAMENTO|AFASTAR-SE|EM MISSAO|"
+                                          r"PARA REALIZAR O TRANSPORTE|CONDUZIR VEICULO|AUTORIZO O AFASTAMENTO|SE DESLOCOU|COM DESTINO A|"
+                                          r"SUPRIMENTO DE FUNDOS?")),
+    ("Licenças e readaptações", R(r"\bLICENCA|READAPT|AFASTAMENTO PARA TRATAMENTO|AUXILIO-DOENCA|JUNTA MEDICA|"
+                                  r"DIAS DE AFASTAMENTO|AUSENCIA AO SERVICO|OBITO|FALECIMENTO|CASAMENTO|\bNOJO\b|\bGALA\b")),
+    ("Frequência, jornada e dispensas", R(r"SERVICO EXTRAORDINARIO|HORAS? EXTRA|PLANTA[OÕ]|ESCALA DE SERVICO|"
+                                         r"DISPENSA DO SERVICO|DISPENSA DE PONTO|DISPENSA DO PONTO|ABONO DE FALTA|ABONAR|"
+                                 r"\bFOLGA|COMPENSACAO DE HORAS|HORARIO ESPECIAL|FREQUENCIA|JUSTICA ELEITORAL|"
+                                 r"BANCO DE HORAS|JORNADA REDUZIDA")),
+    ("Vida funcional (progressões, averbações, adicionais)",
+     R(r"PROGRESSAO|AVERBA|ADICIONAL DE (?:QUALIFICACAO|TITULACAO|INSALUBRIDADE|PERICULOSIDADE)|"
+       r"AVALIACAO (?:ESPECIAL )?DE DESEMPENHO|AVERBAR|ESTAGIO PROBATORIO|ANUENIO|QUINQUENIO|GRATIFICACAO DE TITULACAO|"
+       r"INCORPORACAO DE|ABONO DE PERMANENCIA|ENQUADRAMENTO|AVALIACOES ESPECIAIS DE DESEMPENHO")),
+]
+EDITAL_REGRAS = [
+    ("Edital de concurso / seleção", R(r"CONCURSO|PROCESSO SELETIVO|SELETIVO|SELECAO|CREDENCIAMENTO|INSCRIC")),
+    ("Edital de convocação", R(r"CONVOCA")),
+    ("Edital de notificação / intimação", R(r"NOTIFICA|INTIMA|CITACAO|CIENTIFICA|CITA\b")),
+]
 
 
 def _data_ato(cab):
@@ -108,19 +189,130 @@ def _data_ato(cab):
     return None
 
 
-RX_MARCA_DAGUA = re.compile(r"(?<=[a-zà-ú,.;])\s*IMPRENSA\s*(?=[a-zà-ú])|\s{2,}IMPRENSA\s{2,}|IMPRENSA(?=[a-zà-ú])")
+RX_CARGO_ASSINATURA = re.compile(r"^(?:Secret[áa]ri|SECRET[ÁA]RI|Diret|DIRET|President|PRESIDENT|Procurador|PROCURADOR|"
+                                 r"Controlador|CONTROLADOR|Comandante|COMANDANTE|Coordenador|COORDENADOR|Chefe|CHEFE|"
+                                 r"Superintendente|SUPERINTENDENTE|Delegad|DELEGAD|Reitor|REITOR|Defensor|DEFENSOR|Ordenador)")
+
+
+def _menos_dias(data_iso, dias):
+    import datetime as _dt
+    return (_dt.date.fromisoformat(data_iso) - _dt.timedelta(days=dias)).isoformat()
 
 
 def _limpar(txt, limite):
     txt = RX_MARCA_DAGUA.sub(" ", txt)  # marca d'água "IMPRENSA" que o PDF mistura ao texto
-    txt = re.sub(r"\s+", " ", txt).strip(" .;:-–")
+    txt = re.sub(r"\s+", " ", txt).strip(" .;:-–,")
+    txt = re.sub(r"^[“\"']+|[”\"']+$", "", txt).strip()
     return (txt[:limite].rsplit(" ", 1)[0] + "…") if len(txt) > limite else txt
+
+
+def _limpar_pagina(t):
+    t = RX_TOPO.sub("", t)
+    return RX_RODAPE.sub("", t)
+
+
+def _primeira_rotina(D):
+    for rot, rx in ROTINA_REGRAS:
+        if rx.search(D):
+            return rot
+    return ""
+
+
+def classificar(especie, cab, ementa, segmento, tem_ementa):
+    """Devolve (tipo, rotina). 'ementa' é a ementa real ou o resumo do Art. 1º."""
+    D = normalizar(ementa).strip(" “\"'")
+    C = normalizar(cab)
+    seg = normalizar(segmento[:900])
+    suf = RX_SUFIXO.search(C)
+    suf = suf.group(1) if suf else ""
+    if especie in ("LEI", "LEI_C"):
+        return ("Lei complementar" if especie == "LEI_C" else "Lei ordinária"), ""
+    if especie == "DEC_LEG":
+        return "Decreto legislativo (ALE)", ""
+    if especie == "DECRETO":
+        if not suf and re.search(r"PREFEITURA|MUNICIPI|MUNICIPAL", seg):
+            return "Decreto municipal", ""
+        if DEC_CALAMIDADE.search(D):
+            return "Decreto de calamidade / emergência", ""
+        if DEC_ORCAMENTO.search(D):
+            return "Decreto orçamentário (créditos)", ""
+        if DEC_FISCAL.search(D):
+            return "Decreto tributário / fiscal", ""
+        if DEC_PONTO.search(D):
+            return "Decreto de ponto facultativo / feriado", ""
+        if DEC_IMOVEL.search(D) and not PESSOAL_INICIO.search(D):
+            return "Decreto de imóveis / desapropriação", ""
+        rotina = _primeira_rotina(D)
+        if suf == "P" or rotina or PESSOAL_INICIO.search(D):
+            return "Decreto de pessoal", rotina
+        if tem_ementa or NORMATIVO_INICIO.search(D):
+            return "Decreto regulamentar / normativo", ""
+        return "Outros decretos", ""
+    if especie in ("PORTARIA", "PORT_CONJ"):
+        rotina = _primeira_rotina(D)
+        if especie == "PORT_CONJ":
+            return "Portaria conjunta", rotina
+        if rotina:
+            return "Portaria de pessoal", rotina
+        if PORT_COMISSAO.search(D) and re.match(r"^(?:DESIGNA|INSTITUI|CONSTITUI|NOMEA|CRIA|ALTERA|COMPOR|INSTAURA|"
+                                                r"DISPOE SOBRE A (?:DESIGNACAO|CONSTITUICAO|COMPOSICAO|CRIACAO))", D):
+            return "Portaria de comissão / fiscalização", ""
+        if suf == "P" or PESSOAL_INICIO.search(D):
+            return "Portaria de pessoal", ""
+        if tem_ementa and NORMATIVO_INICIO.search(D):
+            return "Portaria normativa", ""
+        return "Outras portarias", ""
+    if especie == "RESOLUCAO":
+        return "Resolução", ""
+    if especie == "IN":
+        return "Instrução normativa", ""
+    if especie == "DELIBERACAO":
+        return "Deliberação", ""
+    if especie == "EDITAL":
+        alvo = C + " " + D
+        if re.search(r"LICITA|PREGAO|CHAMAMENTO PUBLICO|CONCORRENCIA", alvo):
+            return "Aviso de licitação", ""
+        for rot, rx in EDITAL_REGRAS:
+            if rx.search(alvo):
+                return rot, ""
+        return "Outros editais", ""
+    return {"ADITIVO": "Termo aditivo", "CONVENIO": "Convênio / Parceria", "DISPENSA": "Dispensa / Inexigibilidade",
+            "CONTRATO": "Extrato de contrato", "ATA_RP": "Ata de registro de preços",
+            "HOMOLOGACAO": "Homologação / Adjudicação", "LICITACAO": "Aviso de licitação",
+            "ERRATA": "Errata / Retificação", "AVISO": "Aviso / Comunicado"}[especie], ""
+
+
+ESQUEMA_ATOS = """
+DROP TABLE IF EXISTS atos;
+DROP TABLE IF EXISTS atos_busca;
+CREATE TABLE atos (
+    id INTEGER PRIMARY KEY,
+    data TEXT NOT NULL,          -- data da edição (AAAA-MM-DD)
+    data_ato TEXT,               -- data escrita no ato, quando houver
+    especie TEXT NOT NULL,       -- grupo: Leis, Decretos, Portarias...
+    tipo TEXT NOT NULL,          -- subtipo (filtro "Tipo de ato")
+    rotina TEXT DEFAULT '',      -- '' = ato relevante; senão, o tipo de rotina de pessoal
+    orgao TEXT DEFAULT '',       -- formato |SIGLA|
+    edicao_id INTEGER NOT NULL,
+    pagina INTEGER NOT NULL,
+    meta_id INTEGER,             -- página (meta.id) onde o ato começa
+    cabecalho TEXT,
+    ementa TEXT
+);
+CREATE INDEX ix_atos_data ON atos(data, id);
+CREATE INDEX ix_atos_tipo ON atos(tipo, rotina, id);
+CREATE INDEX ix_atos_especie ON atos(especie, rotina, id);
+CREATE INDEX ix_atos_rotina ON atos(rotina, id);
+-- busca no texto INTEIRO de cada ato (só o índice; o texto já está nas páginas)
+CREATE VIRTUAL TABLE atos_busca USING fts5(
+    cabecalho, ementa, corpo, content='', tokenize="unicode61 remove_diacritics 2"
+);
+"""
 
 
 class Extrator:
     def __init__(self):
         self.cl = Classificador()
-        # siglas e nomes → rótulo de órgão (para cabeçalhos tipo PORTARIA Nº 12/2026/SEED/GAB)
         self.sigla_orgao = {}
         for rot, rx in self.cl.regras["orgaos"]:
             for termo in re.findall(r"\(\?<!\[A-Z0-9\]\)(.+?)\(\?!\[A-Z0-9\]\)", rx.pattern):
@@ -131,75 +323,104 @@ class Extrator:
 
     def orgao_do_texto(self, texto):
         t = normalizar(texto)
-        achados = [rot for rot, rx in self.rx_orgaos if rx.search(t)]
-        return achados
+        return [rot for rot, rx in self.rx_orgaos if rx.search(t)]
 
-    def extrair_edicao(self, paginas):
-        """paginas: lista de (meta_id, n_pagina, texto). Devolve atos (dicts)."""
-        atos, secao = [], None
-        for meta_id, npag, texto in paginas:
-            # títulos de seção (linhas curtas em maiúsculas que nomeiam um órgão)
-            marcos = []
-            for m in RX_SECAO.finditer(texto):
-                linha = m.group(0).strip()
-                if any(ch.islower() for ch in linha) or RX_CABECALHO.match(linha):
-                    continue
-                org = self.orgao_do_texto(linha)
-                if len(org) == 1:
-                    marcos.append((m.start(), org[0]))
-            for m in RX_CABECALHO.finditer(texto):
-                tipo = _rotulo(m.group("tipo"))
-                if not tipo:
-                    continue
-                resto = m.group("resto")
-                if tipo in NUMERADOS and not RX_NUMERO.match(resto):
-                    continue  # "DECRETO" sem número = provável citação/título solto
-                if resto[:1].islower():
-                    continue
-                if tipo in NUMERADOS and (any(ch.islower() for ch in SEM_MINUSCULAS.sub("", resto)) or "(DOE" in resto):
+    def extrair_edicao(self, paginas, data_edicao=None):
+        """paginas: [(meta_id, n_pagina, texto)] em ordem. A edição é lida como um texto corrido."""
+        partes, inicios, pos = [], [], 0
+        for _, _, texto in paginas:
+            t = _limpar_pagina(texto) + "\n"
+            inicios.append(pos)
+            partes.append(t)
+            pos += len(t)
+        full = "".join(partes)
+
+        def pagina_de(p):
+            i = bisect.bisect_right(inicios, p) - 1
+            return paginas[max(i, 0)]
+
+        marcos = []
+        for m in RX_SECAO.finditer(full):
+            linha = m.group(0).strip()
+            if any(ch.islower() for ch in linha) or RX_CABECALHO.match(linha):
+                continue
+            org = self.orgao_do_texto(linha)
+            if len(org) == 1:
+                marcos.append((m.start(), org[0]))
+
+        cabs = []
+        for m in RX_CABECALHO.finditer(full):
+            tipo_txt = re.sub(r"\s+", " ", m.group("tipo").upper())
+            especie = next((e for rx, e in CAB_ESPECIE if rx.match(tipo_txt)), None)
+            resto = m.group("resto")
+            if not especie or resto[:1].islower():
+                continue
+            if especie in NUMERADOS:
+                if not RX_NUMERO.match(resto):
+                    continue  # sem número = título solto ou citação
+                so_cab = _separar_cabecalho(m.group("tipo"), resto)[0][len(m.group("tipo")):]
+                so_cab = RX_DATA_CAB.sub("", SEM_MINUSCULAS.sub("", so_cab))
+                if any(ch.islower() for ch in so_cab) or "(DOE" in resto:
                     continue  # citação no meio do texto ("DECRETO n° 617-P, de 29/04/2025 (DOE...)")
-                for pos, org in marcos:
-                    if pos < m.start():
-                        secao = org
-                cab = re.sub(r"\s+", " ", (m.group("tipo") + resto)).strip()
-                depois = texto[m.end():m.end() + 1500]
-                data_local = None
-                ml = RX_LOCAL_DATA.match(depois.lstrip("\n"))
-                if ml:
-                    data_local = _data_ato(ml.group(0))
-                    depois = depois.lstrip("\n")[ml.end():]
-                fim = RX_FIM_EMENTA.search(depois)
-                prox = RX_CABECALHO.search(depois)
-                corte = min(x.start() for x in (fim, prox) if x) if (fim or prox) else 600
-                ementa = _limpar(depois[:corte], 420)
-                if len(ementa) < 15:  # sem ementa (ex.: portarias): resume pelo Art. 1º
-                    corpo = depois[:prox.start()] if prox else depois
-                    a1 = RX_ART1.search(corpo)
-                    if a1:
-                        corpo = corpo[a1.end():]
-                    else:
-                        corpo = re.split(r"\bRESOLVE\s*:?|\bDECRETA\s*:?", corpo, maxsplit=1)[-1]
-                    ementa = _limpar(corpo, 300)
-                # órgão: sigla no número > (decreto/lei: Governadoria + órgão citado na ementa)
-                #        > contratante/signatário no texto > seção do diário
-                orgaos = [self.sigla_orgao[s] for s in RX_SIGLAS.findall(normalizar(cab)) if s in self.sigla_orgao]
-                if not orgaos and tipo in ("Decreto", "Lei"):
-                    orgaos = ["Governadoria / Casa Civil"] + [
-                        o for o in self.orgao_do_texto(ementa) if o != "Governadoria / Casa Civil"][:2]
-                if not orgaos and tipo not in NUMERADOS:
-                    trecho = depois[:prox.start()] if prox else depois[:900]
-                    orgaos = [o for o in self.orgao_do_texto(cab + " " + trecho)
-                              if o != "Governadoria / Casa Civil"][:2]
-                if not orgaos and secao:
-                    orgaos = [secao]
-                if not orgaos:
-                    orgaos = self.orgao_do_texto(cab + " " + ementa)[:2]
-                orgaos = list(dict.fromkeys(orgaos))
-                atos.append({"tipo": tipo, "cabecalho": cab[:200], "ementa": ementa,
-                             "data_ato": _data_ato(cab) or data_local, "meta_id": meta_id, "pagina": npag,
-                             "orgao": ("|" + "|".join(orgaos) + "|") if orgaos else ""})
-            for pos, org in marcos:
-                secao = org
+            cabs.append((m, especie))
+
+        atos, secao, k = [], None, 0
+        for i, (m, especie) in enumerate(cabs):
+            while k < len(marcos) and marcos[k][0] < m.start():
+                secao = marcos[k][1]
+                k += 1
+            fim_seg = cabs[i + 1][0].start() if i + 1 < len(cabs) else len(full)
+            cab, sobra = _separar_cabecalho(m.group("tipo"), m.group("resto"))
+            sl = sobra.lstrip(" .")
+            if especie in NUMERADOS and sl and (sl[0] in ",;)" or sl[0].islower()):
+                continue  # "DECRETO Nº 644-P, DE 7 DE ABRIL DE 2026, publicado..." = citação
+            cab = re.sub(r"\s+", " ", cab)
+            segmento = (sobra + "\n" if sobra.strip() else "") + full[m.end():fim_seg]
+            depois = segmento[:4000]
+            data_local = None
+            ml = RX_LOCAL_DATA.match(depois.lstrip("\n"))
+            if ml:
+                data_local = _data_ato(ml.group(0))
+                depois = depois.lstrip("\n")[ml.end():]
+            fim = RX_FIM_EMENTA.search(depois)
+            ementa = _limpar(depois[:fim.start()] if fim else depois[:600], 420)
+            tem_ementa = len(ementa) >= 15 and not RX_NAO_EMENTA.search(ementa)
+            if not tem_ementa:  # sem ementa (pessoal): resume pelo Art. 1º ou pelo que vem após RESOLVE
+                rv = RX_RESOLVE.search(depois)
+                a1 = RX_ART1.search(depois, rv.end() if rv else 0)
+                if a1:
+                    corpo = depois[a1.end():]
+                else:
+                    corpo = depois[rv.end():] if rv else depois
+                ementa = _limpar(corpo, 300)
+            tipo, rotina = classificar(especie, cab, ementa, segmento, tem_ementa)
+            # órgão: sigla no número > (decreto/lei: Governadoria + órgão citado na ementa)
+            #        > contratante/signatário no texto > seção do diário
+            orgaos = [self.sigla_orgao[s] for s in RX_SIGLAS.findall(normalizar(cab)) if s in self.sigla_orgao]
+            if not orgaos and especie in ("DECRETO", "LEI", "LEI_C") and tipo != "Decreto municipal":
+                orgaos = ["Governadoria / Casa Civil"] + [
+                    o for o in self.orgao_do_texto(ementa) if o != "Governadoria / Casa Civil"][:2]
+            if not orgaos and especie not in NUMERADOS:
+                orgaos = [o for o in self.orgao_do_texto(cab + " " + segmento[:900])
+                          if o != "Governadoria / Casa Civil"][:2]
+            if not orgaos and secao:
+                orgaos = [secao]
+            if not orgaos:
+                orgaos = self.orgao_do_texto(cab + " " + ementa)[:2]
+            orgaos = list(dict.fromkeys(orgaos))
+            data_ato = _data_ato(cab) or data_local
+            if (data_edicao and data_ato and especie in ("DECRETO", "LEI", "LEI_C")
+                    and data_ato < _menos_dias(data_edicao, 60)):
+                continue  # ex.: "DECRETO Nº 26.695-E DE 15 DE ABRIL DE 2019" citado numa justificativa de 2026
+            if data_edicao and data_ato and especie == "DECRETO" and data_ato < _menos_dias(data_edicao, 3):
+                antes = full[max(0, m.start() - 200):m.start()].rstrip().rsplit("\n", 1)[-1].strip()
+                if RX_CARGO_ASSINATURA.match(antes):
+                    continue  # decreto de nomeação citado sob a assinatura de quem assina o ato
+            meta_id, npag, _ = pagina_de(m.start())
+            atos.append({"especie": ESPECIE_DE[tipo], "tipo": tipo, "rotina": rotina,
+                         "cabecalho": cab[:200], "ementa": ementa, "corpo": segmento[:120000],
+                         "data_ato": data_ato, "meta_id": meta_id, "pagina": npag,
+                         "orgao": ("|" + "|".join(orgaos) + "|") if orgaos else ""})
         return atos
 
 
@@ -207,20 +428,19 @@ def recriar_atos(caminho):
     con = sqlite3.connect(caminho)
     con.executescript(ESQUEMA_ATOS)
     ex = Extrator()
-    edicoes = con.execute("SELECT id, data FROM edicoes ORDER BY data, id").fetchall()
     total = 0
-    for ed_id, data in edicoes:
+    for ed_id, data in con.execute("SELECT id, data FROM edicoes ORDER BY data, id").fetchall():
         paginas = con.execute(
             "SELECT m.id, m.pagina, c.texto FROM meta m JOIN conteudo c ON c.id = m.id "
             "WHERE m.edicao_id = ? ORDER BY m.pagina", (ed_id,)).fetchall()
-        for a in ex.extrair_edicao(paginas):
+        for a in ex.extrair_edicao(paginas, data):
             cur = con.execute(
-                "INSERT INTO atos(data,data_ato,tipo,orgao,edicao_id,pagina,meta_id,cabecalho,ementa)"
-                " VALUES(?,?,?,?,?,?,?,?,?)",
-                (data, a["data_ato"], a["tipo"], a["orgao"], ed_id, a["pagina"], a["meta_id"],
-                 a["cabecalho"], a["ementa"]))
-            con.execute("INSERT INTO atos_busca(rowid,cabecalho,ementa) VALUES(?,?,?)",
-                        (cur.lastrowid, a["cabecalho"], a["ementa"]))
+                "INSERT INTO atos(data,data_ato,especie,tipo,rotina,orgao,edicao_id,pagina,meta_id,cabecalho,ementa)"
+                " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (data, a["data_ato"], a["especie"], a["tipo"], a["rotina"], a["orgao"], ed_id, a["pagina"],
+                 a["meta_id"], a["cabecalho"], a["ementa"]))
+            con.execute("INSERT INTO atos_busca(rowid,cabecalho,ementa,corpo) VALUES(?,?,?,?)",
+                        (cur.lastrowid, a["cabecalho"], a["ementa"], a["corpo"]))
             total += 1
     con.execute("INSERT INTO atos_busca(atos_busca) VALUES('optimize')")
     con.commit()

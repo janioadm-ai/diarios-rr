@@ -1,4 +1,16 @@
-# DOE-RR Digital · Acervo e Pesquisa do Diário Oficial de Roraima
+# Consulte o DOE · Consulta rápida de atos oficiais (Diário Oficial de Roraima)
+
+> **Autoria:** criado por Márcio Jânio Campos de Azevedo, servidor público do Estado de Roraima desde 2022 e Administrador desde 2008 ([site](https://sites.google.com/view/marcioazevedo/in%C3%ADcio)).
+> Estruturação técnica e desenvolvimento com apoio do Claude (IA da Anthropic), a partir das especificações do autor.
+> **Fonte oficial:** [Imprensa Oficial do Estado de Roraima](https://www.imprensaoficial.rr.gov.br/). Ferramenta independente, sem vínculo com a Imprensa Oficial.
+
+### Classificação dos atos
+Baseada no *Manual de Redação da Presidência da República* (3ª ed., 2018, Parte II, itens 19 a 25), adaptada ao DOE/RR
+(`scripts/atos.py`): leis (ordinária/complementar); decretos (regulamentar, orçamentário, tributário, calamidade,
+ponto facultativo, imóveis, pessoal, legislativo, municipal); portarias (normativa, comissão/fiscalização, pessoal,
+conjunta); normas de colegiados; licitações e contratos; editais; erratas e avisos. Cada ato recebe também a
+**natureza**: relevante ou rotina de pessoal (férias; viagens, afastamentos e diárias; licenças; frequência e jornada;
+substituições; vida funcional).
 
 Sistema gratuito que **baixa todos os Diários Oficiais de Roraima (1998 em diante)**, **lê o texto até das páginas escaneadas (OCR em português)**, guarda tudo num banco de dados e oferece um **site de busca com filtros**, que fica no ar 24h e se atualiza sozinho todo dia.
 

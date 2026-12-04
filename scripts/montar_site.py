@@ -16,7 +16,7 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from atos import recriar_atos  # noqa: E402
+from atos import ROTINAS, TAXONOMIA, recriar_atos  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parent.parent
 PEDACO = 2 * 1024 * 1024  # 2 MB por arquivo: se o servidor ignorar o Range, o custo é pequeno
@@ -51,6 +51,8 @@ def main():
     ap.add_argument("--bancos", default="bancos")
     ap.add_argument("--saida", default="publicar")
     ap.add_argument("--lib", default="node_modules/sql.js-httpvfs/dist")
+    ap.add_argument("--atos-prontos", action="store_true",
+                    help="os bancos já vêm com a tabela de atos (preparar_bancos.py)")
     ap.add_argument("--limite-mb", type=float, default=0,
                     help="tamanho máximo dos bancos no site (0 = sem limite). GitHub Pages: ~1 GB")
     a = ap.parse_args()
@@ -64,6 +66,7 @@ def main():
         shutil.copy(Path(a.lib) / f, saida / "lib" / f)
     corrigir_worker(saida / "lib" / "sqlite.worker.js")
     shutil.copy(RAIZ / "config" / "classificacao.json", saida / "classificacao.json")
+    (saida / "tipos.json").write_text(json.dumps({"grupos": TAXONOMIA, "rotinas": ROTINAS}, ensure_ascii=False))
     dl = Path(a.bancos) / "downloads.json"
     (saida / "downloads.json").write_text(dl.read_text() if dl.exists() else "[]")
 
@@ -85,8 +88,13 @@ def main():
             continue
         # separa os atos (decretos, portarias...) numa cópia do banco, só para o site
         tmp = Path(tempfile.mkdtemp()) / banco.name
-        shutil.copy(banco, tmp)
-        n_atos = recriar_atos(tmp)
+        if a.atos_prontos:
+            shutil.move(banco, tmp)
+            with sqlite3.connect(tmp) as c2:
+                n_atos = c2.execute("SELECT COUNT(*) FROM atos").fetchone()[0]
+        else:
+            shutil.copy(banco, tmp)
+            n_atos = recriar_atos(tmp)
         banco = tmp
         mb = banco.stat().st_size / 1e6
         if a.limite_mb and usado_mb + mb > a.limite_mb:

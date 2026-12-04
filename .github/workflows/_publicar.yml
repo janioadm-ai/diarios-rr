@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -37,13 +37,10 @@ jobs:
       - name: Baixar a biblioteca do navegador
         run: npm install --no-audit --no-fund
 
-      - name: Baixar os bancos de todos os anos
+      - name: Baixar os bancos (com os atos já separados, quando possível)
         run: |
-          for tag in $(gh release list --limit 300 --json tagName -q '.[].tagName' | grep '^acervo-'); do
-            ano=${tag#acervo-}
-            gh release download "$tag" -p "doe-$ano.sqlite" -D "bancos/$ano" || true
-          done
-          ls -R bancos || true
+          pip install -q -r requirements.txt
+          python scripts/preparar_bancos.py --saida bancos
 
       - name: Listar os PDFs anuais (para o botão de download)
         run: |
@@ -58,7 +55,7 @@ jobs:
       - name: Montar o site
         run: |
           if [ -n "$CLOUDFLARE_API_TOKEN" ] && [ -n "$CLOUDFLARE_ACCOUNT_ID" ]; then LIMITE=0; else LIMITE=900; fi
-          python scripts/montar_site.py --bancos bancos --saida publicar --limite-mb $LIMITE
+          python scripts/montar_site.py --bancos bancos --saida publicar --atos-prontos --limite-mb $LIMITE
 
       - name: Publicar
         id: publicar
@@ -69,7 +66,7 @@ jobs:
             echo "destino=cloudflare" >> "$GITHUB_OUTPUT"
           elif [ -n "$CLOUDFLARE_API_TOKEN" ]; then
             echo "::warning::Cloudflare recusou a publicação (confira o token). Publicando no GitHub Pages, limitado a 900 MB."
-            python scripts/montar_site.py --bancos bancos --saida publicar --limite-mb 900
+            python scripts/limitar_site.py publicar 900
             echo "destino=github" >> "$GITHUB_OUTPUT"
           else
             echo "Sem segredos do Cloudflare: publicando no GitHub Pages."
