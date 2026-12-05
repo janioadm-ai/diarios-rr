@@ -31,7 +31,7 @@ TAXONOMIA = [
                   "Decreto de pessoal", "Decreto legislativo (ALE)", "Decreto municipal", "Outros decretos"]),
     ("Portarias", ["Portaria normativa", "Portaria de comissão / fiscalização", "Portaria de pessoal",
                    "Portaria conjunta", "Outras portarias"]),
-    ("Normas de colegiados", ["Resolução", "Instrução normativa", "Deliberação"]),
+    ("Normas de colegiados", ["Resolução", "Instrução normativa", "Deliberação", "Outros atos de colegiados"]),
     ("Licitações e contratos", ["Aviso de licitação", "Dispensa / Inexigibilidade", "Homologação / Adjudicação",
                                 "Ata de registro de preços", "Extrato de contrato", "Termo aditivo",
                                 "Convênio / Parceria"]),
@@ -114,7 +114,7 @@ RX_MARCA_DAGUA = re.compile(r"(?<=[a-zà-ú,.;])\s*IMPRENSA\s*(?=[a-zà-ú])|\s{
                             r"(?:\s*D\s*E\s*R\s*O\s*R\s*A\s*I\s*M\s*A)?")
 MESES = {m: i for i, m in enumerate(
     "JANEIRO FEVEREIRO MARCO ABRIL MAIO JUNHO JULHO AGOSTO SETEMBRO OUTUBRO NOVEMBRO DEZEMBRO".split(), 1)}
-RX_DATA_EXT = re.compile(r"(\d{1,2})[º°o]?\s+DE\s+([A-Z]+)\s+DE\s+(\d{4})")
+RX_DATA_EXT = re.compile(r"(\d{1,2})[º°oO]?\s+(?:DE\s+)?([A-Z]{3,10}?)\s*(?:DE)?\s*(\d{4})")
 RX_DATA_NUM = re.compile(r"(\d{1,2})[./](\d{1,2})[./](\d{4})")
 
 
@@ -179,11 +179,16 @@ EDITAL_REGRAS = [
 ]
 
 
+def _mes(nome):
+    """Nome do mês, tolerando letra sobrando do PDF ('JJULHO')."""
+    return MESES.get(nome) or next((i for m, i in MESES.items() if nome.endswith(m) and len(nome) - len(m) <= 1), None)
+
+
 def _data_ato(cab):
     n = normalizar(cab)
-    m = RX_DATA_EXT.search(n)
-    if m and m.group(2) in MESES:
-        d, mes, a = int(m.group(1)), MESES[m.group(2)], int(m.group(3))
+    m = next((x for x in RX_DATA_EXT.finditer(n) if _mes(x.group(2))), None)
+    if m:
+        d, mes, a = int(m.group(1)), _mes(m.group(2)), int(m.group(3))
     else:
         m = RX_DATA_NUM.search(cab)
         if not m:
@@ -217,8 +222,12 @@ def _menos_dias(data_iso, dias):
     return (_dt.date.fromisoformat(data_iso) - _dt.timedelta(days=dias)).isoformat()
 
 
+RX_IMPRENSA_SOLTA = re.compile(r"(?:(?<=^)|(?<=\s))IMPRENSA\s+(?!OFICIAL)(?=[A-ZÀ-Ýa-zà-ú])")
+
+
 def _limpar(txt, limite):
     txt = RX_MARCA_DAGUA.sub(" ", txt)  # marca d'água "IMPRENSA" que o PDF mistura ao texto
+    txt = RX_IMPRENSA_SOLTA.sub("", txt)
     txt = re.sub(r"\s+", " ", txt).strip(" .;:-–,")
     txt = re.sub(r"^[“\"']+|[”\"']+$", "", txt).strip()
     return (txt[:limite].rsplit(" ", 1)[0] + "…") if len(txt) > limite else txt
@@ -227,6 +236,7 @@ def _limpar(txt, limite):
 def _texto_legivel(t):
     """Texto integral para leitura: sem marca d'água, sem espaços de alinhamento, quebras preservadas."""
     t = RX_MARCA_DAGUA.sub(" ", t)
+    t = RX_IMPRENSA_SOLTA.sub("", t)
     t = re.sub(r"[ \t]{2,}", " ", t)
     t = re.sub(r"\n[ \t]+", "\n", t)
     # junta linhas quebradas pelo PDF no meio da frase (próxima linha começa em minúscula)
@@ -247,6 +257,63 @@ def _primeira_rotina(D):
     return ""
 
 
+# ementário: o que não é norma de verdade (designações, comissões, cessões, nomeações...)
+NAO_NORMATIVO = R(r"NOMEACAO|NOMEIA|NOMEAR|DESIGNA|EQUIPE|COMISSAO|COMITE|GRUPO DE TRABALHO|GESTOR|FISCA(?:L|IS) D[EO]S? CONTRATO|"
+                  r"FISCAL TITULAR|FISCAIS|INDICACAO|INDICA |EXONERA|FUNC(?:AO|OES) GRATIFICADA|CARGOS? EM COMISSAO|"
+                  r"SUBSTITU|LOTACAO|LOTA |CESSAO|CEDE |CEDER|AGREGA|PARTICIPAR|CONSELHO DE (?:JUSTIFICACAO|DISCIPLINA)|"
+                  r"SINDICANCIA|PROCESSO ADMINISTRATIVO DISCIPLINAR|MEMBROS?\b|PRORROGACAO DO PRAZO DE VALIDADE|"
+                  r"EXERCICIO DE FUNCAO|INTERESSE POLICIAL|AFASTAMENTO|LICENCIAMENTO|DESLIGAMENTO|EXCLUSAO DE ALUNO|"
+                  r"FREQUENTAR|AUTORIZACAO DE POLICIA|REVERSAO|ESCALA|\bCPF\b|\bLTDA\b|CNPJ|MATRICULA")
+PESSOAL_DIRETO = R(r"^(?:NOMEAR|EXONERAR|TORNAR SEM EFEITO|DECLARAR VAG|DESIGNAR|DISPENSAR|APOSENTAR|CONCEDER APOSENT|"
+                   r"TRANSFERIR|PROMOVER|REVERTER|REINTEGRAR|AGREGAR|CEDER|LOTAR|REMOVER|RECONDUZIR)")
+FORMULA = {"LEI": R(r"SANCIONO|PROMULGO|FACO SABER|ASSEMBLEIA LEGISLATIVA (?:DO ESTADO DE RORAIMA )?APROV|"
+                    r"DECRETA E EU SANCIONO|NOS TERMOS DO ART\.? ?4[23]"),
+           "DECRETO": R(r"\bDECRETA\b|D E C R E T A|NO USO D[AE]S? (?:ATRIBUI|SUAS)|CONFERE O ART"),
+           "OUTRO": R(r"\bRESOLVE|R E S O L V E|\bRESOLVEM|NO USO D[AE]S? (?:ATRIBUI|SUAS|COMPETENCIA)|APROVOU|\bART\.? ?1")}
+RX_ANO_NO_NUMERO = re.compile(r"^\s*N\S*\s*[\d.]+\s*(?:/\s*(\d{4}|\d{2})\b|,?\s+DE\s+(\d{4})\b)", re.I)
+CRIA_ORGAO = R(r"^(?:INSTITUI|CRIA|DEFINE|REGULAMENTA|ESTABELECE|DISPOE SOBRE A (?:INSTITUICAO|CRIACAO|REGULAMENTACAO))"
+               r"(?!.*(?:NOMEACAO|MEMBRO|CESSAO|SUBSTITUICAO|DESIGNACAO|INDICACAO))")
+
+
+def parece_ementa(t):
+    """Ementa de verdade é frase: muitas letras, não começa com título de tabela."""
+    t = (t or "").strip()
+    if len(t) < 15:
+        return False
+    amostra = [ch for ch in t[:200] if not ch.isspace()]
+    letras = sum(ch.isalpha() for ch in amostra)
+    digitos = sum(ch.isdigit() for ch in amostra)
+    if letras < 0.7 * len(amostra) or digitos > 0.25 * len(amostra):
+        return False
+    return not re.match(r"^(?:DATA|NOME|CPF|MATR[IÍ]CULA|CARGO|ANEXO|TABELA|QUADRO|ITEM|N[º°]|ORD)\b", normalizar(t))
+
+
+def norma_valida(especie, cab, ementa, segmento, tem_ementa, data_edicao=None):
+    """Confirma que o cabeçalho é o ATO publicado, não uma citação, título de tabela ou anexo.
+    Exige: data por extenso no cabeçalho, ano do número compatível, ementa de verdade e a fórmula
+    de edição do ato (sanciono / decreta / resolve) no começo do texto."""
+    data = _data_ato(cab)
+    colegiado = especie in ("RESOLUCAO", "IN", "DELIBERACAO")
+    if not data and colegiado and data_edicao:
+        a = RX_ANO_NO_NUMERO.match(re.sub(r"^.*?(?=N\s*[º°.])", "", cab, count=1))  # "RESOLUÇÃO Nº 034/2026/CEAS-RR"
+        ano = a and (a.group(1) or a.group(2))
+        if ano and len(ano) == 4 and abs(int(ano) - int(data_edicao[:4])) <= 1:
+            data = data_edicao
+    if not data:
+        return False
+    if data_edicao and not (_menos_dias(data_edicao, 400) <= data <= data_edicao):
+        return False
+    m = RX_ANO_NO_NUMERO.match(re.sub(r"^.*?(?=N\s*[º°.])", "", cab, count=1))
+    if m:
+        a = m.group(1) or m.group(2)
+        if (len(a) == 4 and a != data[:4]) or (len(a) == 2 and a != data[2:4]):
+            return False
+    if not ((tem_ementa or colegiado) and parece_ementa(ementa)):
+        return False
+    chave = "LEI" if especie in ("LEI", "LEI_C") else "DECRETO" if especie == "DECRETO" else "OUTRO"
+    return bool(FORMULA[chave].search(normalizar(segmento[:6000])))
+
+
 def classificar(especie, cab, ementa, segmento, tem_ementa):
     """Devolve (tipo, rotina). 'ementa' é a ementa real ou o resumo do Art. 1º."""
     D = normalizar(ementa).strip(" “\"'")
@@ -261,6 +328,8 @@ def classificar(especie, cab, ementa, segmento, tem_ementa):
     if especie == "DECRETO":
         if not suf and re.search(r"PREFEITURA|MUNICIPI|MUNICIPAL", seg):
             return "Decreto municipal", ""
+        if suf == "P" or PESSOAL_DIRETO.search(D):
+            return "Decreto de pessoal", _primeira_rotina(D)
         if DEC_CALAMIDADE.search(D):
             return "Decreto de calamidade / emergência", ""
         if DEC_ORCAMENTO.search(D):
@@ -274,6 +343,8 @@ def classificar(especie, cab, ementa, segmento, tem_ementa):
         rotina = _primeira_rotina(D)
         if suf == "P" or rotina or PESSOAL_INICIO.search(D):
             return "Decreto de pessoal", rotina
+        if NAO_NORMATIVO.search(D) and not CRIA_ORGAO.search(D):
+            return "Outros decretos", ""
         if tem_ementa or NORMATIVO_INICIO.search(D):
             return "Decreto regulamentar / normativo", ""
         return "Outros decretos", ""
@@ -288,7 +359,10 @@ def classificar(especie, cab, ementa, segmento, tem_ementa):
             return "Portaria de comissão / fiscalização", ""
         if suf == "P" or PESSOAL_INICIO.search(D):
             return "Portaria de pessoal", ""
-        if tem_ementa and NORMATIVO_INICIO.search(D) and not ATO_INDIVIDUAL.search(D):
+        if PORT_COMISSAO.search(D) and not CRIA_ORGAO.search(D):
+            return "Portaria de comissão / fiscalização", ""
+        if (tem_ementa and NORMATIVO_INICIO.search(D) and not ATO_INDIVIDUAL.search(D)
+                and (not NAO_NORMATIVO.search(D) or CRIA_ORGAO.search(D))):
             return "Portaria normativa", ""
         return "Outras portarias", ""
     if especie == "RESOLUCAO":
@@ -369,7 +443,7 @@ class Extrator:
             inicios.append(pos)
             partes.append(t)
             pos += len(t)
-        full = "".join(partes)
+        full = re.sub(r"[\u200b\u200c\u200d\u2060\ufeff]", "", "".join(partes))
 
         def pagina_de(p):
             i = bisect.bisect_right(inicios, p) - 1
@@ -430,6 +504,11 @@ class Extrator:
                     corpo = depois[rv.end():] if rv else depois
                 ementa = _limpar(corpo, 300)
             tipo, rotina = classificar(especie, cab, ementa, segmento, tem_ementa)
+            if tipo in EMENTARIO and not rotina and not norma_valida(especie, cab, ementa, segmento, tem_ementa,
+                                                                     data_edicao):
+                if especie in ("LEI", "LEI_C"):
+                    continue  # "LEI Nº 1030/2016" em título de tabela/anexo ou citação: não é lei publicada
+                tipo = {"DECRETO": "Outros decretos", "PORTARIA": "Outras portarias"}.get(especie, "Outros atos de colegiados")
             # órgão: sigla no número > (decreto/lei: Governadoria + órgão citado na ementa)
             #        > contratante/signatário no texto > seção do diário
             orgaos = [self.sigla_orgao[s] for s in RX_SIGLAS.findall(normalizar(cab)) if s in self.sigla_orgao]

@@ -31,7 +31,8 @@ CREATE TABLE normas (
     id INTEGER PRIMARY KEY,      -- ordem cronológica (data do ato)
     ano INTEGER, tipo TEXT, titulo TEXT, numero TEXT, numero_base INTEGER,
     data_ato TEXT, data_pub TEXT, ementa TEXT, orgao TEXT,
-    edicao TEXT, pagina INTEGER, url_original TEXT, url_copia TEXT
+    edicao TEXT, pagina INTEGER, url_original TEXT, url_copia TEXT,
+    republicacoes TEXT           -- JSON: outras publicações do mesmo ato (republicação, retificação)
 );
 CREATE INDEX ix_n_tipo ON normas(tipo, id);
 CREATE INDEX ix_n_numero ON normas(numero_base);
@@ -131,7 +132,35 @@ def montar(bancos_anuais, destino):
     return gravar(linhas, destino)
 
 
+def _chave_ato(l):
+    """Mesmo ato publicado mais de uma vez (republicação): mesma família, mesmo número e mesmo ano."""
+    fam = FAMILIA.get(NOME_TIPO.get(l["tipo"], ""))
+    if not (fam and l["numero"] and l["data_ato"]):
+        return None
+    num = re.sub(r"[^0-9A-Z/]", "", _sem_acento(l["numero"]).upper()).lstrip("0")
+    return fam, num, l["data_ato"][:4]
+
+
+def deduplicar(linhas):
+    """Cruza os diários: cada norma aparece uma vez; as demais publicações viram 'republicações'."""
+    linhas.sort(key=lambda x: (x["data_pub"], x["ordem"]))
+    unicas, por_chave = [], {}
+    for l in linhas:
+        k = _chave_ato(l)
+        if k and k in por_chave:
+            base = por_chave[k]
+            base.setdefault("repub", []).append({"edicao": l["edicao"], "data": l["data_pub"], "pagina": l["pagina"],
+                                                 "url": l["url_original"], "copia": l["url_copia"]})
+            continue
+        if k:
+            por_chave[k] = l
+        unicas.append(l)
+    return unicas
+
+
 def gravar(linhas, destino):
+    import json
+    linhas = deduplicar(linhas)
     linhas.sort(key=lambda x: x["ordem"])
 
     Path(destino).unlink(missing_ok=True)
@@ -140,10 +169,10 @@ def gravar(linhas, destino):
     indice = {}  # (família, número, ano) -> id ; (família, número) -> [ids]
     for i, l in enumerate(linhas, 1):
         l["id"] = i
-        out.execute("INSERT INTO normas VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        out.execute("INSERT INTO normas VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (i, l["ano"], l["tipo"], l["titulo"], l["numero"], l["numero_base"], l["data_ato"],
                      l["data_pub"], l["ementa"], l["orgao"], l["edicao"], l["pagina"], l["url_original"],
-                     l["url_copia"]))
+                     l["url_copia"], json.dumps(l["repub"], ensure_ascii=False) if l.get("repub") else None))
         out.execute("INSERT INTO textos VALUES (?,?)", (i, l["texto"]))
         fam = FAMILIA.get(NOME_TIPO.get(l["tipo"], ""))
         if fam and l["numero_base"] is not None:

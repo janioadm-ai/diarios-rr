@@ -121,7 +121,24 @@
   .painel .info{font-size:13px;color:var(--suave);margin-bottom:14px;line-height:1.6}
   .painel .acoes-p{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px}
   .painel pre{white-space:pre-wrap;font-family:Roboto,Arial,sans-serif;font-size:14.5px;line-height:1.6;margin:0;border-top:1px solid #eee;padding-top:14px}
-  @media print{body>*:not(.painel){display:none!important}.painel{position:static;background:none;padding:0}.painel .folha{box-shadow:none;max-width:none;padding:0}.painel .acoes-p{display:none}}
+  /* texto da norma no estilo das leis publicadas no Planalto */
+  .lei{border-top:1px solid #eee;padding-top:18px;font-size:15px;line-height:1.65;color:#111;text-align:justify}
+  .lei p{margin:0 0 10px;text-indent:2.2em}
+  .lei .l-tit{text-align:center;text-indent:0;font-weight:700;color:#0b4ea2;font-size:16px;margin-bottom:18px}
+  .lei .l-ementa{margin:0 0 20px 50%;text-indent:0;font-style:italic;color:#d62b2b;text-align:justify}
+  .lei .l-sec{text-align:center;text-indent:0;font-weight:700;margin:18px 0 6px}
+  .lei .l-sec + .l-sec{margin-top:0}
+  .lei .l-inc{text-indent:0;padding-left:3.2em}
+  .lei .l-ali{text-indent:0;padding-left:5em}
+  .lei .l-local{text-indent:0;margin-top:20px}
+  .lei .l-ass{text-align:center;text-indent:0;margin:0 0 2px}
+  .lei .l-ass.nome{font-weight:700;margin-top:10px}
+  .lei .l-sei{text-indent:0;font-size:12px;color:#5f6368;margin-top:14px}
+  .lei .l-anexo{text-align:center;text-indent:0;font-weight:700;margin-top:26px;color:#0b4ea2}
+  .lei b{font-weight:700}
+  .painel .repub{font-size:13px;margin:-6px 0 14px;color:var(--suave)}
+  .painel .repub a{color:var(--azul);text-decoration:none}
+  @media print{body>*:not(.painel){display:none!important}.painel{position:static;background:none;padding:0}.painel .folha{box-shadow:none;max-width:none;padding:0}.painel .acoes-p{display:none}.lei{font-size:12pt}.lei .l-ementa{color:#000}.lei .l-tit{color:#000}}
   .vazio,.erro{text-align:center;color:var(--suave);padding:40px 0;font-size:14px}
   .erro{color:#b3261e}
   .acervo{font-size:12px;color:var(--suave);text-align:center;margin-top:40px}
@@ -642,6 +659,13 @@ async function eMais(){
   $("#e-mais").hidden = s.offset >= s.total;
 }
 
+function eRepub(r, curto){
+  let lista = [];
+  try{ lista = r.republicacoes ? JSON.parse(r.republicacoes) : []; }catch{}
+  if(!lista.length) return "";
+  const links = lista.map(x => `<a href="${esc(x.url)}#page=${x.pagina}" target="_blank" rel="noopener">DOE nº ${esc(x.edicao || "—")}, de ${dataBR(x.data)}, pág. ${x.pagina}</a>`).join("; ");
+  return curto ? `<br><b>Republicação:</b> ${links}` : `<div class="repub"><b>Também publicada em:</b> ${links}</div>`;
+}
 function eOrgaos(o){ return (o || "").split("|").filter(Boolean).join(", "); }
 
 function eDesenhar(r, vai, vem){
@@ -664,10 +688,57 @@ function eDesenhar(r, vai, vem){
         <b>Publicação:</b> <a href="${esc(r.url_original)}#page=${r.pagina}" target="_blank" rel="noopener">${pub}</a>
         · <button type="button" data-norma="${r.id}" style="color:var(--azul);background:none;border:0;padding:0;font:inherit;cursor:pointer">Texto integral</button>
         ${r.url_copia ? ` · <a href="${esc(r.url_copia)}" target="_blank" rel="noopener">Cópia de segurança</a>` : ""}
+        ${eRepub(r, true)}
       </div>
     </div>
     <div class="e-rel">${rel || `<span class="nada">—</span>`}</div>`;
   $("#e-lista").appendChild(div);
+}
+
+// ---- texto integral no estilo do Planalto (título, ementa recuada, artigos, parágrafos, incisos, assinatura)
+const RX_ESTRUT = /^(?:Art(?:igo)?\.?\s*\d|§|Par[áa]grafo\s+[úu]nico|[IVXLC]+\s*[-–—.)]\s|[a-z]\)\s|\d+\s*[-–)]\s|CAP[ÍI]TULO|T[ÍI]TULO\s+[IVXL]|SE[ÇC][ÃA]O|Subse[çc][ãa]o|ANEXO|O\s+GOVERNADOR|A\s+GOVERNADORA|O\s+PRESIDENTE|A\s+PRESIDENTE|O\s+SECRET|A\s+SECRET|CONSIDERANDO|Considerando|Fa[çc]o\s+saber|FA[ÇC]O\s+SABER|DECRETA|RESOLVE|R E S O L V E|Pal[áa]cio|PAL[ÁA]CIO|Boa\s+Vista|\(assinatura|Documento\s+assinado|A\s+autenticidade|[A-ZÀ-Ý][A-ZÀ-Ý .'-]{6,}$)/;
+function eParagrafos(texto){
+  const linhas = (texto || "").replace(/\r/g, "").split("\n").map(l => l.trim());
+  const ps = [];
+  let assinatura = false;  // depois do local e data, cada linha (nome, cargo) fica separada
+  for(const l of linhas){
+    if(!l){ ps.push(""); continue; }
+    const ult = ps.length ? ps[ps.length - 1] : "";
+    if(/^(?:Pal[áa]cio|PAL[ÁA]CIO|Boa\s+Vista|BOA\s+VISTA)[^.]{0,80}\d{4}\.?$/.test(l)) assinatura = true;
+    if(/^(?:Documento\s+assinado|A\s+autenticidade)/.test(l)) assinatura = false;
+    if(ult && !assinatura && !RX_ESTRUT.test(l) && !/[.;:!?)”"]$/.test(ult) && !/^(?:CAP[ÍI]TULO|SE[ÇC][ÃA]O|T[ÍI]TULO|ANEXO)/.test(ult))
+      ps[ps.length - 1] = ult.replace(/-$/, "") + (/-$/.test(ult) ? "" : " ") + l;
+    else ps.push(l);
+  }
+  return ps.filter(Boolean);
+}
+function eFormatarNorma(r){
+  const ps = eParagrafos(r.texto);
+  if(!ps.length) return "<p>(texto indisponível)</p>";
+  let h = `<p class="l-tit">${esc(ps[0])}</p>`, i = 1, fase = "corpo";
+  const ementa = (r.ementa || "").replace(/…$/, "").slice(0, 40).toLowerCase();
+  if(ps[1] && ementa && ps[1].toLowerCase().startsWith(ementa.slice(0, 25))){ h += `<p class="l-ementa">${esc(ps[1])}</p>`; i = 2; }
+  let titSec = false;
+  for(; i < ps.length; i++){
+    const t = ps[i], e = esc(t);
+    if(/^(?:Documento\s+assinado|A\s+autenticidade|C[óo]digo\s+verificador)/i.test(t)){ h += `<p class="l-sei">${e}</p>`; continue; }
+    if(/^ANEXO\b/.test(t)){ fase = "anexo"; h += `<p class="l-anexo">${e}</p>`; continue; }
+    if(/^(?:CAP[ÍI]TULO|T[ÍI]TULO\s+[IVXL]|SE[ÇC][ÃA]O\s|Subse[çc][ãa]o)/i.test(t)){ h += `<p class="l-sec">${e}</p>`; titSec = true; continue; }
+    if(titSec && /^[A-ZÀ-Ý][A-ZÀ-Ý ,'-]+$/.test(t)){ h += `<p class="l-sec">${e}</p>`; titSec = false; continue; }
+    titSec = false;
+    if(/^(?:Pal[áa]cio|PAL[ÁA]CIO|Boa\s+Vista|BOA\s+VISTA)[^.]{0,80}\d{4}\.?$/.test(t)){ fase = "ass"; h += `<p class="l-local">${e}</p>`; continue; }
+    if(fase === "ass"){ h += `<p class="l-ass${/^[A-ZÀ-Ý][A-ZÀ-Ý .'-]{6,}$/.test(t) ? " nome" : ""}">${e}</p>`; continue; }
+    let m;
+    if((m = t.match(/^(Art(?:igo)?\.?\s*\d+[º°o]?(?:-[A-Z])?\.?)(.*)$/))) { h += `<p><b>${esc(m[1])}</b>${esc(m[2])}</p>`; continue; }
+    if((m = t.match(/^(§\s*\d+[º°o]?\.?|Par[áa]grafo\s+[úu]nico\.?)(.*)$/i))) { h += `<p><b>${esc(m[1])}</b>${esc(m[2])}</p>`; continue; }
+    if(/^[IVXLC]+\s*[-–—.)]\s/.test(t)){ h += `<p class="l-inc">${e}</p>`; continue; }
+    if(/^[a-z]\)\s/.test(t)){ h += `<p class="l-ali">${e}</p>`; continue; }
+    h += `<p>${e}</p>`;
+  }
+  return h;
+}
+function eTextoCopia(r){
+  return eParagrafos(r.texto).join("\n\n");
 }
 
 async function eAbrirNorma(id){
@@ -681,22 +752,22 @@ async function eAbrirNorma(id){
     <h2>${esc(r.titulo)}</h2>
     <div class="info"><b>Ementa:</b> ${esc(r.ementa)}<br><b>Órgão:</b> ${esc(eOrgaos(r.orgao) || "—")} ·
       <b>Publicação:</b> DOE nº ${esc(r.edicao || "—")}, de ${dataBR(r.data_pub)}, pág. ${r.pagina}</div>
+    ${eRepub(r)}
     <div class="acoes-p">
       <button type="button" class="btn" id="p-copiar">Copiar texto</button>
       <button type="button" class="btn claro" id="p-imprimir">Imprimir</button>
       <a class="btn claro" href="${esc(r.url_original)}#page=${r.pagina}" target="_blank" rel="noopener">Abrir no diário (pág. ${r.pagina})</a>
       <button type="button" class="btn claro" id="p-fechar">Fechar</button>
     </div>
-    <pre></pre>
+    <div class="lei">${eFormatarNorma(r)}</div>
     <p class="nota">Texto extraído automaticamente da publicação; para fins legais, confira o diário original.</p>
   </div>`;
-  p.querySelector("pre").textContent = r.texto || "(texto indisponível)";
   document.body.appendChild(p);
   p.addEventListener("click", e => { if(e.target === p) fecharPainel(); });
   $("#p-fechar").onclick = fecharPainel;
   $("#p-imprimir").onclick = () => window.print();
   $("#p-copiar").onclick = async (e) => {
-    try{ await navigator.clipboard.writeText(`${r.titulo}\n\n${r.texto || ""}`); e.target.textContent = "Copiado!"; }
+    try{ await navigator.clipboard.writeText(eTextoCopia(r)); e.target.textContent = "Copiado!"; }
     catch{ e.target.textContent = "Não foi possível copiar"; }
   };
   history.replaceState(null, "", "#norma-" + r.id);
