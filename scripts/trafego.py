@@ -56,16 +56,20 @@ def main(caminho):
     except Exception as e:  # permissão ausente, Web Analytics desligado, rede...
         print(f"::warning::Tráfego não coletado: {e}")
         return 0
+    hosts = {}
+    for g in dados["dias"]:
+        hosts[g["dimensions"]["requestHost"]] = hosts.get(g["dimensions"]["requestHost"], 0) + g["count"]
+    print(f"Endereços vistos na Cloudflare (páginas): {hosts or 'nenhum ainda'}")
     novos = {}
     for g in dados["dias"]:
         d = g["dimensions"]
-        if d["requestHost"] in HOSTS:
+        if d["requestHost"] in HOSTS or d["requestHost"].endswith(".diarios-rr.pages.dev"):
             dia = novos.setdefault(d["date"], {"visitas": 0, "paginas": 0, "paises": {}})
             dia["visitas"] += g["sum"]["visits"]
             dia["paginas"] += g["count"]
     for g in dados["paises"]:
         d = g["dimensions"]
-        if d["requestHost"] in HOSTS and d["date"] in novos:
+        if (d["requestHost"] in HOSTS or d["requestHost"].endswith(".diarios-rr.pages.dev")) and d["date"] in novos:
             p = novos[d["date"]]["paises"]
             p[d["countryName"] or "?"] = p.get(d["countryName"] or "?", 0) + g["sum"]["visits"]
     hist["dias"].update(novos)  # os últimos 7 dias são recontados a cada coleta
