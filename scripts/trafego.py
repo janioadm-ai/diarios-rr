@@ -77,6 +77,10 @@ def main(caminho):
     hist["atualizado"] = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")
     with open(caminho, "w", encoding="utf-8") as f:
         json.dump(hist, f, ensure_ascii=False, indent=1)
+    with open(os.path.splitext(caminho)[0] + ".csv", "w", encoding="utf-8") as f:  # para o painel no Claude
+        f.write("data,visitas,paginas\n")
+        for d, v in hist["dias"].items():
+            f.write(f"{d},{v['visitas']},{v['paginas']}\n")
     total = sum(v["visitas"] for v in hist["dias"].values())
     print(f"Tráfego: {len(novos)} dia(s) atualizados; {len(hist['dias'])} dias no histórico; {total} visitas no total")
     return 0

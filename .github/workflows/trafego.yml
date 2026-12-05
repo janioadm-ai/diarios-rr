@@ -31,4 +31,4 @@ jobs:
               --notes "Histórico diário de visitas do site (Cloudflare Web Analytics). Não faz parte do site." || true
           gh release download estatisticas -p trafego.json --clobber 2>/dev/null || true
           python scripts/trafego.py trafego.json
-          [ -f trafego.json ] && gh release upload estatisticas trafego.json --clobber || true
+          [ -f trafego.json ] && gh release upload estatisticas trafego.json $( [ -f trafego.csv ] && echo trafego.csv ) --clobber || true
