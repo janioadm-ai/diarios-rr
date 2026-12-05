@@ -185,8 +185,8 @@
     <label>Categoria<select id="categoria"><option value="">Todas</option></select></label>
     <label>Tipo de ato<select id="tipo"><option value="">Todos</option></select></label>
     <label>Natureza<select id="natureza">
-      <option value="rel">Relevantes (sem rotinas)</option>
       <option value="todos">Todos (com rotinas)</option>
+      <option value="rel">Só relevantes (sem rotinas)</option>
       <option value="rot">Só rotinas de pessoal</option>
     </select></label>
     <label>De<input id="de" type="date"></label>
@@ -263,7 +263,7 @@
   <footer class="rodape">
     <p class="obs"><b>Pesquisa geral:</b> <b>Tipo de ato</b> e <b>Natureza</b> valem para a lista de atos (rotinas = férias, viagens, diárias, licenças, substituições, frequência e vida funcional).
       Área, órgão e categoria são estimativas por menção; use "Todas" para conferir ocorrências não classificadas.
-      Dicas: <b>-palavra</b> exclui um termo; <b>palav*</b> busca pelo começo da palavra; acentos são ignorados.</p>
+      Dicas: <b>"nome completo"</b> entre aspas busca o nome exato; <b>-palavra</b> exclui um termo; <b>palav*</b> busca pelo começo da palavra; acentos e palavras como "de" e "da" são ignorados.</p>
     <p><b>Fonte oficial:</b> <a href="https://www.imprensaoficial.rr.gov.br/" target="_blank" rel="noopener">Imprensa Oficial do Estado de Roraima</a>.
       Ferramenta independente de consulta, sem vínculo com a Imprensa Oficial; para fins legais, confira sempre a publicação original.</p>
     <p class="autor">Criado por <a href="https://sites.google.com/view/marcioazevedo/in%C3%ADcio" target="_blank" rel="noopener"><b>Márcio Jânio Campos de Azevedo</b></a>,
@@ -293,23 +293,39 @@ function banco(ano){
   return bancos[ano];
 }
 
+// Palavras muito comuns: buscá-las obriga a ler o índice de quase todas as páginas (lento) e não muda o resultado
+const PARADAS = new Set(["a","o","as","os","e","de","da","do","das","dos","em","no","na","nos","nas","para","por","com","um","uma","ao","aos"]);
+const semAcento = t => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+// Frase exata com palavras comuns ("Márcio Jânio Campos de Azevedo"): procura as demais palavras juntas (NEAR),
+// sem ler o índice do "de", e o resultado é o mesmo na prática
+function frase(t){
+  const ws = t.split(/\s+/).filter(Boolean);
+  const fortes = ws.filter(w => !PARADAS.has(semAcento(w)));
+  if(fortes.length < 2 || fortes.length === ws.length) return `"${ws.join(" ")}"`;
+  return `NEAR(${fortes.map(w => `"${w}"`).join(" ")}, ${ws.length})`;
+}
+
 // Monta a expressão de busca do SQLite (FTS5) a partir do que a pessoa digitou
 function expressao(texto, modo){
   texto = texto.trim();
   if(!texto) return "";
   const limpa = t => t.replace(/"/g, "").trim();
-  if(modo === "exata") return `"${limpa(texto)}"`;
+  if(modo === "exata") return frase(limpa(texto));
   const partes = texto.match(/-?"[^"]+"|\S+/g) || [];
-  const pos = [], neg = [];
+  const pos = [], neg = [], comuns = [];
   for(let p of partes){
     const negativo = p.startsWith("-") && p.length > 1;
     if(negativo) p = p.slice(1);
+    const aspas = p.startsWith('"');
     const prefixo = p.endsWith("*");
     p = limpa(p.replace(/\*$/, ""));
     if(!p) continue;
+    if(aspas && /\s/.test(p)){ (negativo ? neg : pos).push(frase(p)); continue; }
     const termo = `"${p}"` + (prefixo ? "*" : "");
+    if(!negativo && !prefixo && PARADAS.has(semAcento(p))){ comuns.push(termo); continue; }
     (negativo ? neg : pos).push(termo);
   }
+  if(!pos.length) pos.push(...comuns);
   if(!pos.length) return "";
   let e = pos.join(modo === "qualquer" ? " OR " : " AND ");
   if(neg.length) e = `(${e}) NOT (${neg.join(" OR ")})`;
@@ -402,7 +418,7 @@ async function consultarAtos(ano, f, offset){
 const ACENTOS = {a:"aáàâãä", e:"eéèêë", i:"iíìîï", o:"oóòôõö", u:"uúùûü", c:"cç", n:"nñ"};
 function regexTermos(q, modo){
   const partes = modo === "exata" ? [q.replace(/"/g, "").trim()] : (q.match(/-?"[^"]+"|\S+/g) || []);
-  const pats = partes.filter(t => t && !t.startsWith("-")).map(t => {
+  const pats = partes.filter(t => t && !t.startsWith("-") && (modo === "exata" || !PARADAS.has(semAcento(t)))).map(t => {
     t = t.replace(/^"|"$/g, "").replace(/\*$/, "").trim();
     return t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/\s+/).filter(Boolean)
       .map(w => [...w].map(ch => ACENTOS[ch] ? `[${ACENTOS[ch]}]` : ch.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(""))
@@ -507,7 +523,7 @@ async function continuar(){
   let novos = 0;
   while(novos < POR_VEZ && s.i < s.fila.length){
     const ano = s.fila[s.i];
-    $("#resumo").innerHTML = `<span>${s.total} resultado(s) carregados · consultando ${ano}…</span>`;
+    $("#resumo").innerHTML = `<span>${s.total ? s.total + " resultado(s) até agora · " : ""}procurando em ${ano}…</span>`;
     for(let j = 1; j <= 2 && s.i + j < s.fila.length; j++) pedir(s, s.fila[s.i + j], 0);
     let linhas;
     try { linhas = await pedir(s, ano, s.offset); }
@@ -545,24 +561,27 @@ function pesquisar(ev){
     de: $("#de").value || "1900-01-01", ate: $("#ate").value || "2999-12-31", ordem: $("#ordem").value
   };
   f.natureza = $("#natureza").value;
-  if(!f.expr && !f.area && !f.orgao && !f.categoria && !f.tipo && !$("#de").value && f.natureza === "rel"){
+  if(!f.expr && !f.area && !f.orgao && !f.categoria && !f.tipo && !$("#de").value && f.natureza === "todos"){
     $("#resultados").innerHTML = `<div class="vazio">Digite um termo ou escolha ao menos um filtro.</div>`;
     return;
   }
   f.tipo = $("#tipo").value;
   const ver = $("#ver").value;
-  const atos = ver === "atos" || (ver === "auto" && (!f.expr || !!f.tipo || f.natureza !== "rel"));
+  const atos = ver === "atos" || (ver === "auto" && (!f.expr || !!f.tipo || f.natureza !== "todos"));
   const a1 = +f.de.slice(0,4), a2 = +f.ate.slice(0,4);
   let fila = ANOS.map(a => a.ano).filter(a => a >= a1 && a <= a2);
   if(f.ordem === "antigos") fila.sort((a,b) => a-b); else fila.sort((a,b) => b-a);
   $("#resultados").innerHTML = "";
   if(atos) fila = fila.filter(a => infoAno(a).atos > 0);
   estado = {f, fila, i: 0, offset: 0, total: 0, cache: new Map(), atos, rx: regexTermos($("#q").value, $("#modo").value)};
-  const params = new URLSearchParams({q: $("#q").value, area: f.area, orgao: f.orgao, categoria: f.categoria,
-    tipo: f.tipo, natureza: f.natureza, de: $("#de").value, ate: $("#ate").value, modo: $("#modo").value, ordem: f.ordem, ver});
+  const params = new URLSearchParams({v: "2"});
+  for(const k of CAMPOS_URL){ const val = $("#" + k).value; if(val && val !== padrao(k)) params.set(k, val); }
   history.replaceState(null, "", "?" + params);
   continuar();
 }
+
+const CAMPOS_URL = ["q","area","orgao","categoria","tipo","natureza","de","ate","modo","ordem","ver"];
+function padrao(id){ const c = $("#" + id); return c.tagName === "SELECT" ? c.options[0].value : ""; }
 
 function preencher(id, obj){
   const sel = $("#" + id);
@@ -590,8 +609,11 @@ function preencher(id, obj){
       $("#acervo").textContent = "O acervo ainda está sendo montado. Volte mais tarde.";
     }
     const u = new URLSearchParams(location.search);
-    for(const k of ["q","area","orgao","categoria","tipo","natureza","de","ate","modo","ordem","ver"]) if(u.get(k)) $("#" + k).value = u.get(k);
-    if(u.get("q") || u.get("orgao") || u.get("tipo") || u.get("de") || (u.get("natureza") && u.get("natureza") !== "rel")) pesquisar();
+    if(u.get("v") !== "2" && u.get("natureza") === "rel") u.delete("natureza");  // links antigos: "rel" era o padrão
+    for(const k of CAMPOS_URL) if(u.get(k)) $("#" + k).value = u.get(k);
+    // filtro diferente do padrão vindo do link: mostra a busca avançada, para nada ficar escondido
+    if(CAMPOS_URL.some(k => k !== "q" && $("#" + k).value !== padrao(k))) modoAvancado(true);
+    if(u.get("q") || CAMPOS_URL.some(k => k !== "q" && $("#" + k).value !== padrao(k))) pesquisar();
   }catch(e){
     $("#resultados").innerHTML = `<div class="erro">Não consegui carregar o acervo (${esc(e.message)}).</div>`;
   }
@@ -856,7 +878,7 @@ $("#e-csv").addEventListener("click", eCsv);
 $("#e-limpar").addEventListener("click", () => { $("#e-form").reset(); ePesquisar(); });
 mostrarAba();
 
-$("#form").addEventListener("submit", pesquisar);
+$("#form").addEventListener("submit", (ev) => { if($("#filtros").hidden) modoAvancado(false); pesquisar(ev); });
 $("#mais").addEventListener("click", continuar);
 window.addEventListener("acervo-pronto", () => {
 // ---- Download do ano completo ----

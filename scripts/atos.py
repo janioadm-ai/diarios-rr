@@ -536,14 +536,23 @@ class Extrator:
                     continue  # decreto de nomeação citado sob a assinatura de quem assina o ato
             meta_id, npag, _ = pagina_de(m.start())
             numero, numero_base = _numero(cab)
-            texto_integral = None
-            if tipo in EMENTARIO and not rotina:
-                texto_integral = _texto_legivel(cab + "\n" + segmento[:60000])
             atos.append({"especie": ESPECIE_DE[tipo], "tipo": tipo, "rotina": rotina,
-                         "numero": numero, "numero_base": numero_base, "texto": texto_integral,
-                         "cabecalho": cab[:200], "ementa": ementa, "corpo": segmento[:120000],
+                         "numero": numero, "numero_base": numero_base,
+                         "texto": "" if tipo in EMENTARIO and not rotina else None,
+                         "cabecalho": cab[:200], "ementa": ementa, "corpo": None,
                          "data_ato": data_ato, "meta_id": meta_id, "pagina": npag,
-                         "orgao": ("|" + "|".join(orgaos) + "|") if orgaos else ""})
+                         "orgao": ("|" + "|".join(orgaos) + "|") if orgaos else "",
+                         "_m": m, "_sobra": sobra})
+        # O texto de cada ato vai até o próximo ato ACEITO. Um cabeçalho descartado (citação, título de
+        # tabela, "LEI Nº 1030/2016" num anexo) não corta o ato anterior: seu texto, com nomes e tudo,
+        # continua pesquisável dentro do ato em que aparece.
+        for j, a in enumerate(atos):
+            m, sobra = a.pop("_m"), a.pop("_sobra")
+            fim = atos[j + 1]["_m"].start() if j + 1 < len(atos) else len(full)
+            segmento = (sobra + "\n" if sobra.strip() else "") + full[m.end():fim]
+            a["corpo"] = segmento[:120000]
+            if a["texto"] is not None:
+                a["texto"] = _texto_legivel(a["cabecalho"] + "\n" + segmento[:60000])
         return atos
 
 
