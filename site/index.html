@@ -8,7 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,300;0,400;0,500;0,700;0,900;1,300&display=swap" rel="stylesheet">
 <style>
-  :root{--azul:#1a73e8;--azul-esc:#1557b0;--borda:#dadce0;--texto:#202124;--suave:#5f6368;--fundo:#fff;--chip:#f1f3f4;--mark:#fde68a}
+  :root{--azul:#0b4ea2;--azul-esc:#083a7a;--borda:#dadce0;--texto:#202124;--suave:#5f6368;--fundo:#fff;--chip:#f1f3f4;--mark:#fde68a}
   *{box-sizing:border-box}
   body{margin:0;font-family:Roboto,Arial,sans-serif;color:var(--texto);background:var(--fundo)}
   header{display:flex;justify-content:flex-end;align-items:center;gap:12px;padding:10px 20px;font-size:13px;color:var(--suave);min-height:40px}
@@ -18,8 +18,8 @@
   .faixa{height:6px;background:linear-gradient(90deg,#0b4ea2 0 30%,#ffffff 30% 34%,#138a3e 34% 62%,#f4c20d 62% 84%,#d62b2b 84% 100%)}
   .marca{text-align:center;margin:18px 0 26px}
   .logo{margin:0;font-size:clamp(40px,7vw,68px);line-height:1.05;letter-spacing:-1.5px;font-weight:900;display:inline-flex;align-items:baseline;gap:.22em}
-  .logo .doe{background:linear-gradient(135deg,#0a2f6b 0%,#0b4ea2 55%,#1a73e8 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
-  .logo .dig{font-weight:300;font-style:italic;letter-spacing:-.5px;background:linear-gradient(135deg,#0e7a35 0%,#138a3e 45%,#3fb950 100%);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .logo .doe{color:#0b4ea2}
+  .logo .dig{font-weight:300;font-style:italic;letter-spacing:-.5px;color:#138a3e}
   .linhas{display:flex;justify-content:center;gap:6px;margin:12px auto 10px}
   .linhas span{height:4px;border-radius:4px}
   .linhas span:nth-child(1){width:64px;background:#0b4ea2}
@@ -31,7 +31,7 @@
   .fonte-topo{margin:8px 0 0;font-size:12.5px;color:var(--suave)}
   .fonte-topo a,.rodape a{color:var(--azul);text-decoration:none}
   .fonte-topo a:hover,.rodape a:hover{text-decoration:underline}
-  .rodape{margin-top:44px;border-top:1px solid #e8eaed;padding:22px 0 6px;font-size:12.5px;color:var(--suave);line-height:1.6;text-align:center}
+  .rodape{margin-top:44px;border-top:1px solid #e8eaed;padding:22px 0 6px;font-size:12.5px;color:var(--suave);line-height:1.6;text-align:left}
   .rodape p{margin:0 0 8px}
   .rodape .autor{color:var(--texto);font-size:13px}
   .rodape .ia{font-style:italic}
@@ -62,7 +62,7 @@
   .acoes a:hover,.acoes button:hover{text-decoration:underline}
   .completo{background:#f8f9fa;border:1px solid #eee;border-radius:8px;padding:14px;margin-top:10px;font-size:13.5px;line-height:1.5;white-space:pre-wrap;max-height:420px;overflow:auto}
   .mais{display:block;margin:24px auto;border:1px solid var(--borda);background:#fff;color:var(--azul);font:500 14px Roboto,sans-serif;padding:10px 26px;border-radius:20px;cursor:pointer}
-  .baixar{margin:26px 0 6px;border:1px solid var(--borda);border-radius:12px;padding:16px 18px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;background:linear-gradient(90deg,#f5f9ff,#f6fbf7)}
+  .baixar{margin:26px 0 6px;border:1px solid var(--borda);border-radius:12px;padding:16px 18px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;background:#f5f8fc}
   .baixar .tit{display:flex;align-items:center;gap:10px;font-weight:500;font-size:15px;color:#0b4ea2;flex:1 1 260px}
   .baixar .tit small{display:block;font-weight:400;color:var(--suave);font-size:12.5px}
   .baixar select{font:inherit;font-size:14px;padding:9px 10px;border:1px solid var(--borda);border-radius:8px;background:#fff;min-width:120px}
@@ -78,9 +78,12 @@
   .modo{font-size:12.5px;color:var(--suave)}
   .modo button{background:none;border:0;color:var(--azul);font:inherit;cursor:pointer;padding:0;text-decoration:underline}
   /* abas */
-  .abas{display:flex;justify-content:center;gap:6px;margin:0 0 22px;border-bottom:1px solid #e8eaed}
-  .abas a{padding:10px 18px;font-size:14.5px;font-weight:500;color:var(--suave);text-decoration:none;border-bottom:3px solid transparent;margin-bottom:-1px}
-  .abas a.ativa{color:#0b4ea2;border-bottom-color:#0b4ea2}
+  .abas{display:flex;justify-content:center;gap:8px;margin:0 0 22px;border-bottom:4px solid #0b4ea2}
+  .abas.em-ementario{border-bottom-color:#138a3e}
+  .abas a{padding:12px 26px;font-size:15px;font-weight:700;color:#fff;text-decoration:none;border-radius:14px 14px 0 0;background:#0b4ea2;opacity:.4;transition:opacity .15s}
+  .abas a[data-aba="ementario"]{background:#138a3e}
+  .abas a:hover{opacity:.7}
+  .abas a.ativa{opacity:1}
   .abas a:focus-visible{outline:2px solid var(--azul);outline-offset:2px}
   [hidden]{display:none!important}
   /* ementário (formato inspirado no SAPL) */
@@ -233,7 +236,7 @@
     <p><b>Fonte oficial:</b> <a href="https://www.imprensaoficial.rr.gov.br/" target="_blank" rel="noopener">Imprensa Oficial do Estado de Roraima</a>.
       Ferramenta independente de consulta, sem vínculo com a Imprensa Oficial; para fins legais, confira sempre a publicação original.</p>
     <p class="autor">Criado por <a href="https://sites.google.com/view/marcioazevedo/in%C3%ADcio" target="_blank" rel="noopener"><b>Márcio Jânio Campos de Azevedo</b></a>,
-      servidor público do Estado de Roraima desde 2022 e Administrador desde 2008.</p>
+      servidor público do Estado de Roraima desde 2022.</p>
     <p class="ia">Estruturação técnica e desenvolvimento com apoio do Claude (IA da Anthropic), a partir das especificações do autor.</p>
     <p id="acervo" class="acervo"></p>
   </footer>
@@ -741,6 +744,7 @@ function mostrarAba(){
   const em = location.hash.startsWith("#ementario") || location.hash.startsWith("#norma-");
   $("#aba-pesquisa").hidden = em; $("#aba-ementario").hidden = !em;
   document.querySelectorAll(".abas a").forEach(a => a.classList.toggle("ativa", (a.dataset.aba === "ementario") === em));
+  document.querySelector(".abas").classList.toggle("em-ementario", em);
   if(em){
     iniciarEmentario().then(() => { const m = location.hash.match(/^#norma-(\d+)/); if(m) eAbrirNorma(m[1]); });
   }
