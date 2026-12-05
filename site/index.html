@@ -13,10 +13,11 @@
   body{margin:0;font-family:Roboto,Arial,sans-serif;color:var(--texto);background:var(--fundo)}
   header{display:flex;justify-content:flex-end;align-items:center;gap:12px;padding:10px 20px;font-size:13px;color:var(--suave);min-height:40px}
   header a{color:var(--azul);text-decoration:none}
-  main{max-width:1040px;margin:0 auto;padding:0 20px 60px}
+  main{max-width:1040px;margin:0 auto;padding:0 20px 40px;min-height:calc(100vh - 6px);display:flex;flex-direction:column}
+  main>*{flex:none}
   /* Faixa com as cores da bandeira de Roraima */
   .faixa{height:6px;background:linear-gradient(90deg,#0b4ea2 0 30%,#ffffff 30% 34%,#138a3e 34% 62%,#f4c20d 62% 84%,#d62b2b 84% 100%)}
-  .marca{text-align:center;margin:18px 0 26px}
+  .marca{text-align:center;margin:18px 0 96px}
   .logo{margin:0;font-size:clamp(40px,7vw,68px);line-height:1.05;letter-spacing:-1.5px;font-weight:900;display:inline-flex;align-items:baseline;gap:.22em}
   .logo .doe{color:#0b4ea2}
   .logo .dig{font-weight:300;font-style:italic;letter-spacing:-.5px;color:#138a3e}
@@ -31,7 +32,8 @@
   .fonte-topo{margin:8px 0 0;font-size:12.5px;color:var(--suave)}
   .fonte-topo a,.rodape a{color:var(--azul);text-decoration:none}
   .fonte-topo a:hover,.rodape a:hover{text-decoration:underline}
-  .rodape{margin-top:44px;border-top:1px solid #e8eaed;padding:22px 0 6px;font-size:12.5px;color:var(--suave);line-height:1.6;text-align:left}
+  .rodape{margin-top:auto;border-top:1px solid #e8eaed;padding:22px 0 6px;font-size:12.5px;color:var(--suave);line-height:1.6;text-align:left}
+  main>section{margin-bottom:120px}
   .rodape p{margin:0 0 8px}
   .rodape .autor{color:var(--texto);font-size:13px}
   .rodape .ia{font-style:italic}
