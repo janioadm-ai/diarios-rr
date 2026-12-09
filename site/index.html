@@ -4,6 +4,22 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Consulte o DOE · Consulta rápida de atos oficiais</title>
+<meta name="description" content="Pesquise leis, decretos, portarias e demais atos do Diário Oficial do Estado de Roraima (1998 em diante), com ementário de normas e texto integral.">
+<link rel="canonical" href="https://diarios-rr.pages.dev/">
+<!-- Cartão de prévia ao compartilhar o link (WhatsApp, Telegram, redes sociais). Os robôs não executam JavaScript:
+     por isso as tags são fixas e a imagem precisa de endereço absoluto. -->
+<meta property="og:type" content="website">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:site_name" content="Consulte o DOE">
+<meta property="og:title" content="Consulte o DOE · Diário Oficial de Roraima">
+<meta property="og:description" content="Pesquise leis, decretos, portarias e demais atos do Diário Oficial do Estado de Roraima, de 1998 em diante.">
+<meta property="og:url" content="https://diarios-rr.pages.dev/">
+<meta property="og:image" content="https://diarios-rr.pages.dev/og-image.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Consulte o DOE: consulta rápida de atos oficiais do Diário Oficial do Estado de Roraima">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Roboto:ital,wght@0,300;0,400;0,500;0,700;0,900;1,300&display=swap" rel="stylesheet">
@@ -150,6 +166,12 @@
   .vazio,.erro{text-align:center;color:var(--suave);padding:40px 0;font-size:14px}
   .erro{color:#b3261e}
   .acervo{font-size:12px;color:var(--suave);text-align:left;margin-top:40px}
+  /* botão de sugestão/erro (abre o e-mail do usuário com o link da página já preenchido) */
+  .feedback{position:fixed;right:16px;bottom:16px;z-index:40;display:inline-flex;align-items:center;gap:7px;padding:9px 15px;border-radius:999px;background:#fff;color:var(--azul);border:1px solid #b6c8e6;font:500 13px Roboto,sans-serif;text-decoration:none;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+  .feedback:hover{background:#f3f7fd}
+  .feedback[hidden]{display:none}
+  @media(max-width:820px){.feedback{right:10px;bottom:10px;padding:8px 12px}}
+  @media print{.feedback{display:none!important}}
   @media(max-width:820px){.filtros{grid-template-columns:repeat(2,1fr)}}
 </style>
 </head>
@@ -266,6 +288,10 @@
       Dicas: <b>"nome completo"</b> entre aspas busca o nome exato; <b>-palavra</b> exclui um termo; <b>palav*</b> busca pelo começo da palavra; acentos e palavras como "de" e "da" são ignorados.</p>
     <p><b>Fonte oficial:</b> <a href="https://www.imprensaoficial.rr.gov.br/" target="_blank" rel="noopener">Imprensa Oficial do Estado de Roraima</a>.
       Ferramenta independente de consulta, sem vínculo com a Imprensa Oficial; para fins legais, confira sempre a publicação original.</p>
+    <p><b>Dados e privacidade (LGPD):</b> o acervo reúne apenas atos já publicados no Diário Oficial, que é fonte pública; nomes e demais dados
+      pessoais que aparecem nas buscas constam das publicações originais. A consulta não exige cadastro e as buscas são feitas no seu navegador.
+      O site mede apenas acessos em conjunto (estatística agregada). Para pedir correção de um dado extraído incorretamente, use o botão
+      <b>Sugestão ou erro</b>; o conteúdo oficial só pode ser alterado pela Imprensa Oficial.</p>
     <p class="autor">Criado por <a href="https://sites.google.com/view/marcioazevedo/in%C3%ADcio" target="_blank" rel="noopener"><b>Márcio Jânio Campos de Azevedo</b></a>,
       servidor público do Estado de Roraima desde 2002.</p>
     <p class="ia">Estruturação técnica e desenvolvimento com apoio do Claude (IA da Anthropic), a partir das especificações do autor.</p>
@@ -273,12 +299,30 @@
   </footer>
 </main>
 
+<a id="feedback" class="feedback" href="#" hidden>
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 5h16v11H8l-4 4z"/></svg>Sugestão ou erro</a>
+
 <script src="lib/index.js"></script>
 <script>
 const $ = s => document.querySelector(s);
 const POR_VEZ = 25;
 const MARCA_A = "\u0002", MARCA_B = "\u0003";
 let ANOS = [], bancos = {}, estado = null;
+
+// ---- Botão "Sugestão ou erro": abre o e-mail do usuário, já endereçado a você e com o link da página (e da busca) no corpo.
+// Preencha o endereço abaixo. Enquanto estiver vazio, o botão fica escondido.
+const EMAIL_FEEDBACK = "";
+(function(){
+  const a = $("#feedback");
+  if(!a || !EMAIL_FEEDBACK) return;
+  a.hidden = false;
+  const montar = () => {
+    const corpo = "Descreva a sugestão ou o erro aqui:\n\n\n\n---\nPágina onde eu estava (não apague):\n" + location.href;
+    a.href = "mailto:" + EMAIL_FEEDBACK + "?subject=" + encodeURIComponent("Consulte o DOE: sugestão ou erro") + "&body=" + encodeURIComponent(corpo);
+  };
+  montar();
+  ["click", "focus", "mouseover", "touchstart"].forEach(ev => a.addEventListener(ev, montar, {passive: true}));  // href sempre com a página atual
+})();
 
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const dataBR = d => d ? `${d.slice(8,10)}/${d.slice(5,7)}/${d.slice(0,4)}` : "";
@@ -626,6 +670,14 @@ function preencher(id, obj){
 // ======================= EMENTÁRIO DE NORMAS =======================
 const E_POR_VEZ = 25;
 let EM = null, eEstado = null;
+// campos do ementário guardados no endereço (?e-tipo=Decreto&e-ano=2024#ementario), para a pesquisa poder ser compartilhada
+const CAMPOS_E = ["e-tipo","e-numero","e-ano","e-orgao","e-ato-de","e-ato-ate","e-pub-de","e-pub-ate","e-ementa","e-modo","e-ordem"];
+function eGuardarUrl(){
+  const params = new URLSearchParams();
+  for(const k of CAMPOS_E){ const el = $("#" + k); const val = el ? el.value.trim() : ""; if(val && val !== padrao(k)) params.set(k, val); }
+  const qs = params.toString();
+  history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + (location.hash.startsWith("#norma-") ? location.hash : "#ementario"));
+}
 const REVERSO = {"Altera":"Alterado(a) por","Revoga":"Revogado(a) por","Regulamenta":"Regulamentado(a) por",
   "Prorroga":"Prorrogado(a) por","Suspende":"Suspenso(a) por","Consolida":"Consolidado(a) por",
   "Complementa":"Complementado(a) por","Torna sem efeito":"Tornado(a) sem efeito por","Convalida":"Convalidado(a) por",
@@ -663,6 +715,7 @@ function eOrdem(){
 async function ePesquisar(ev){
   ev && ev.preventDefault();
   const f = eFiltros();
+  eGuardarUrl();
   eEstado = {f, offset: 0, rx: regexTermos($("#e-ementa").value, $("#e-modo").value)};
   $("#e-lista").innerHTML = ""; $("#e-tab").hidden = true; $("#e-csv").hidden = true;
   $("#e-total").textContent = "Pesquisando…";
@@ -844,6 +897,9 @@ async function iniciarEmentario(){
   const cl = await fetch("classificacao.json").then(r => r.json());
   Object.keys(cl.orgaos || {}).sort((a,b) => a.localeCompare(b, "pt-BR")).forEach(o =>
     $("#e-orgao").insertAdjacentHTML("beforeend", `<option>${esc(o)}</option>`));
+  // filtros vindos do link (as listas já estão preenchidas neste ponto)
+  const u = new URLSearchParams(location.search);
+  for(const k of CAMPOS_E) if(u.get(k) && $("#" + k)) $("#" + k).value = u.get(k);
   ePesquisar();
 }
 
@@ -856,11 +912,16 @@ function mostrarAba(){
   document.querySelector(".abas").classList.toggle("em-ementario", em);
   document.querySelector(".abas").classList.toggle("em-download", aba === "download");
   if(em){
-    iniciarEmentario().then(() => { const m = location.hash.match(/^#norma-(\d+)/); if(m) eAbrirNorma(m[1]); });
+    iniciarEmentario().then(() => { eGuardarUrl(); const m = location.hash.match(/^#norma-(\d+)/); if(m) eAbrirNorma(m[1]); });
   }
 }
 window.addEventListener("hashchange", mostrarAba);
-document.querySelector('.abas a[data-aba="pesquisa"]').addEventListener("click", e => { e.preventDefault(); history.replaceState(null, "", location.pathname + location.search); mostrarAba(); });
+document.querySelector('.abas a[data-aba="pesquisa"]').addEventListener("click", e => {
+  e.preventDefault();
+  const u = new URLSearchParams(location.search); CAMPOS_E.forEach(k => u.delete(k));  // filtros do ementário não seguem para a outra aba
+  history.replaceState(null, "", location.pathname + (u.toString() ? "?" + u : ""));
+  mostrarAba();
+});
 // Busca simples (só o campo) x Busca avançada (todos os filtros). Ao voltar para a simples, os filtros
 // voltam ao padrão, para nada escondido mudar o resultado.
 function modoAvancado(ligar, salvar){
