@@ -1,6 +1,6 @@
 # Consulte o DOE · Consulta rápida de atos oficiais (Diário Oficial de Roraima)
 
-> **Autoria:** criado por Márcio Jânio Campos de Azevedo, servidor público do Estado de Roraima desde 2022 e Administrador desde 2008 ([site](https://sites.google.com/view/marcioazevedo/in%C3%ADcio)).
+> **Autoria:** criado por Márcio Jânio Campos de Azevedo, servidor público do Estado de Roraima desde 2002 e Administrador desde 2008 ([site](https://sites.google.com/view/marcioazevedo/in%C3%ADcio)).
 > Estruturação técnica e desenvolvimento com apoio do Claude (IA da Anthropic), a partir das especificações do autor.
 > **Fonte oficial:** [Imprensa Oficial do Estado de Roraima](https://www.imprensaoficial.rr.gov.br/). Ferramenta independente, sem vínculo com a Imprensa Oficial.
 
