@@ -1,0 +1,96 @@
+"""Testes do extrator. Rodar da raiz do projeto:  python -m unittest discover -s tests -v
+
+Dois grupos:
+1. Regressão: edições reais de tests/amostras/ precisam produzir o mesmo que tests/esperado/.
+2. Casos pontuais: funções pequenas com entradas que já deram problema (fáceis de ler e de ampliar).
+"""
+import json
+import unittest
+
+import regressao
+from atos import _data_ato, _numero
+import ementario
+
+
+class Regressao(unittest.TestCase):
+    """Compara a saída atual com a conferida. Em caso de diferença, mostra ato por ato o que mudou."""
+
+    maxDiff = None
+
+    def test_amostras_existem(self):
+        self.assertTrue(regressao.amostras(), "nenhuma amostra em tests/amostras/")
+
+    def test_edicoes(self):
+        for arq in regressao.amostras():
+            with self.subTest(edicao=arq.name):
+                esperado_arq = regressao.caminho_esperado(arq)
+                self.assertTrue(esperado_arq.exists(),
+                                f"falta {esperado_arq.name}: rode python tests/atualizar_esperado.py")
+                esperado = json.loads(esperado_arq.read_text(encoding="utf-8"))
+                atual = regressao.extrair(regressao.ler_amostra(arq))
+                self.assertEqual(len(atual["atos"]), len(esperado["atos"]),
+                                 f"{arq.name}: número de atos mudou")
+                for i, (a, e) in enumerate(zip(atual["atos"], esperado["atos"])):
+                    self.assertEqual(a, e, f"{arq.name}: ato {i + 1} (pág. {e['pagina']}, {e['cabecalho'][:60]})")
+                self.assertEqual(atual["relacoes"], esperado["relacoes"], f"{arq.name}: relacionamentos")
+
+
+class RegrasDeDescarte(unittest.TestCase):
+    """Mini-edições sintéticas para regras que as amostras reais não cobrem."""
+
+    PAGINA = """GOVERNADORIA DO ESTADO DE RORAIMA
+DECRETO Nº 40.100-E, DE 10 DE MARÇO DE 2026
+Dispõe sobre o horário de expediente nas repartições públicas estaduais e dá outras providências.
+O GOVERNADOR DO ESTADO DE RORAIMA, no uso das atribuições que lhe confere o art. 62 da Constituição Estadual,
+DECRETA:
+Art. 1º Fica alterado o horário de expediente, conforme o
+DECRETO Nº 26.695-E DE 15 DE ABRIL DE 2019
+e a
+RESOLUÇÃO Nº 17, DE 20 DE JUNHO DE 2011
+Art. 2º Este Decreto entra em vigor na data de sua publicação.
+Palácio Senador Hélio Campos, 10 de março de 2026.
+"""
+
+    def test_citacoes_antigas_nao_viram_atos(self):
+        atos = regressao.extrator().extrair_edicao([(1, 1, self.PAGINA)], "2026-03-11")
+        self.assertEqual([a["numero"] for a in atos], ["40.100-E"],
+                         "decreto de 2019 e resolução de 2011 citados no texto não podem virar atos da edição")
+        a = atos[0]
+        self.assertEqual(a["data_ato"], "2026-03-10")
+        self.assertEqual(a["orgao"], "|Governadoria / Casa Civil|")
+        self.assertTrue(a["ementa"].startswith("Dispõe sobre o horário de expediente"))
+
+
+class CasosPontuais(unittest.TestCase):
+    def test_data_do_ato(self):
+        casos = {
+            "DECRETO Nº 39.120-E, DE 12 DE JANEIRO DE 2026": "2026-01-12",
+            "LEI Nº 2.180 DE 1º DE JULHO DE 2026": "2026-07-01",
+            "PORTARIA Nº 15, DE 03/02/2026": "2026-02-03",
+            "PORTARIA Nº 15": None,
+        }
+        for cab, esperado in casos.items():
+            with self.subTest(cab=cab):
+                self.assertEqual(_data_ato(cab), esperado)
+
+    def test_numero(self):
+        self.assertEqual(_numero("DECRETO Nº 39.120-E, DE 12 DE JANEIRO DE 2026")[1], 39120)
+        self.assertEqual(_numero("LEI COMPLEMENTAR Nº 345, DE 5 DE MARÇO DE 2026")[1], 345)
+
+    def test_ano_da_referencia(self):
+        self.assertEqual(ementario._ano_ref("15 de abril de 2019"), 2019)
+        self.assertEqual(ementario._ano_ref("10/02/98"), 1998)
+        self.assertEqual(ementario._ano_ref("10/02/08"), 2008)
+        self.assertIsNone(ementario._ano_ref(None))
+
+    def test_referencia_na_ementa(self):
+        m = ementario.RX_REF.search("Altera a Lei nº 1.234, de 15 de abril de 2019, e dá outras providências.")
+        self.assertEqual(ementario._familia_ref(m.group("esp")), "lei")
+        self.assertEqual(m.group("num").strip(), "1.234")
+        self.assertEqual(ementario._ano_ref(m.group("data")), 2019)
+        m = ementario.RX_REF.search("Regulamenta a Lei Complementar nº 100/2005")
+        self.assertEqual(ementario._familia_ref(m.group("esp")), "lc")
+
+
+if __name__ == "__main__":
+    unittest.main()
