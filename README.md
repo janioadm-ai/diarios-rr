@@ -120,3 +120,16 @@ Edite `config/classificacao.json` direto no GitHub (ícone de lápis). Cada rót
 - "Mais relevantes" ordena **dentro de cada ano**, do mais recente para o mais antigo.
 - Se o site oficial mudar o endereço dos arquivos, o coletor tenta um plano B automático (testa `doe-AAAAMMDD.pdf` dia a dia). Mesmo assim, pode precisar de ajuste.
 - Meses sem diário no site oficial simplesmente ficam vazios no acervo.
+
+## Testes do extrator
+
+Edições reais de 2008 e 2026 ficam em `tests/amostras/`, com a saída conferida em `tests/esperado/`.
+Os testes rodam sozinhos no GitHub (aba **Actions**, "Testes do extrator") a cada mudança no extrator.
+Para rodar no computador: `python -m unittest discover -s tests -v`.
+
+Mudou o extrator de propósito? Rode `python tests/atualizar_esperado.py` e confira o `git diff tests/esperado`:
+ele mostra, ato por ato, o que mudou nas edições de amostra.
+
+## Novidades
+
+As mudanças visíveis para o usuário ficam em [CHANGELOG.md](CHANGELOG.md), com link no rodapé do site.

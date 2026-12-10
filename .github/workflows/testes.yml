@@ -1,0 +1,26 @@
+# Testes de regressão do extrator de atos e do ementário (tests/).
+# Rodam sozinhos quando muda o extrator, a classificação ou os próprios testes, e em todo Pull Request.
+# Se falhar, o PR mostra o "X" vermelho e o log diz qual edição e qual ato mudou.
+name: Testes do extrator
+
+on:
+  push:
+    branches: [main]
+    paths: ["scripts/**", "config/**", "tests/**", ".github/workflows/testes.yml"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Rodar os testes (só biblioteca padrão do Python, sem instalar nada)
+        run: python -m unittest discover -s tests -v
