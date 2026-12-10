@@ -75,6 +75,9 @@
   .res .cab{font-size:13px;color:var(--suave);display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
   .res .cab b{color:var(--texto);font-weight:500;font-size:15px}
   .res .trecho{margin:8px 0;font-size:14.5px;line-height:1.55;white-space:pre-line;overflow-wrap:anywhere}
+  .res .trecho.carregando{color:var(--suave);font-style:italic;animation:pisca 1.4s ease-in-out infinite}
+  @keyframes pisca{50%{opacity:.45}}
+  @media (prefers-reduced-motion:reduce){.res .trecho.carregando{animation:none}}
   mark{background:var(--mark);padding:0 1px;border-radius:2px}
   .chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
   .chip{background:var(--chip);border-radius:12px;padding:2px 10px;font-size:12px;color:#3c4043}
@@ -433,9 +436,11 @@ async function consultarAno(ano, f, offset){
       WHERE busca MATCH ? ${w.length ? "AND " + w.join(" AND ") : ""} ORDER BY ${ordem} LIMIT ${POR_VEZ} OFFSET ${offset}`,
       [f.expr, ...p])).map(r => r.id);
     if(!ids.length) return [];
-    const linhas = await db.query(`SELECT ${cols}, snippet(busca, 0, '${MARCA_A}', '${MARCA_B}', ' … ', 30) AS trecho
-      FROM busca JOIN meta m ON m.id = busca.rowid JOIN edicoes e ON e.id = m.edicao_id
-      WHERE busca MATCH ? AND busca.rowid IN (${ids.map(Number).join(",")})`, [f.expr]);
+    // Só os dados do cartão (rápido). O trecho destacado exige baixar o texto inteiro de cada página
+    // (~17 KB cada): vem depois, em preencherTrechos(), sem segurar a lista na tela.
+    const linhas = await db.query(`SELECT ${cols} FROM meta m JOIN edicoes e ON e.id = m.edicao_id
+      WHERE m.id IN (${ids.map(Number).join(",")})`, []);
+    linhas.forEach(r => { r.trecho = null; });
     const pos = new Map(ids.map((id, i) => [id, i]));
     return linhas.sort((a, b) => pos.get(a.id) - pos.get(b.id));
   }
@@ -564,14 +569,45 @@ function desenharAto(r, ano){
   $("#resultados").appendChild(div);
 }
 
+// Preenche os trechos destacados dos cartões já desenhados, de 5 em 5 (o primeiro grupo aparece logo).
+// Para se outra pesquisa começar. Uma fila por ano: o mesmo banco não recebe dois lotes ao mesmo tempo.
+const filaTrechos = {};
+function preencherTrechos(s, ano, linhas){
+  const pend = linhas.filter(r => r.trecho === null && r._div);
+  if(!pend.length) return;
+  const anterior = filaTrechos[ano] || Promise.resolve();
+  filaTrechos[ano] = anterior.then(async () => {
+    const db = (await banco(ano)).db;
+    for(let i = 0; i < pend.length; i += 5){
+      if(estado !== s) return;
+      const grupo = pend.slice(i, i + 5);
+      let achados = [];
+      try{
+        achados = await db.query(`SELECT busca.rowid AS id, snippet(busca, 0, '${MARCA_A}', '${MARCA_B}', ' … ', 30) AS trecho
+          FROM busca WHERE busca MATCH ? AND busca.rowid IN (${grupo.map(r => Number(r.id)).join(",")})`, [s.f.expr]);
+      }catch(e){ console.error(e); }
+      const porId = new Map(achados.map(x => [x.id, x.trecho]));
+      for(const r of grupo){
+        const el = r._div.querySelector(".trecho");
+        const t = porId.get(r.id);
+        el.classList.remove("carregando");
+        if(t) el.innerHTML = esc(t).replaceAll(MARCA_A, "<mark>").replaceAll(MARCA_B, "</mark>").replace(/\n{2,}/g, "\n");
+        else el.textContent = "(trecho indisponível — use \"Ver texto completo da página\")";
+      }
+    }
+  }).catch(e => console.error(e));
+}
+
 function desenhar(r, ano){
   const div = document.createElement("div");
   div.className = "res";
-  const trecho = esc(r.trecho).replaceAll(MARCA_A, "<mark>").replaceAll(MARCA_B, "</mark>").replace(/\n{2,}/g, "\n");
+  r._div = div;
+  const trecho = r.trecho === null ? "Carregando o trecho…"
+    : esc(r.trecho).replaceAll(MARCA_A, "<mark>").replaceAll(MARCA_B, "</mark>").replace(/\n{2,}/g, "\n");
   const ed = r.edicao ? `DOE nº ${esc(r.edicao)}` : "Diário Oficial";
   div.innerHTML = `
     <div class="cab"><b>${ed} — ${dataBR(r.data)}</b><span>Página ${r.pagina} de ${r.total}</span></div>
-    <div class="trecho">${trecho}</div>
+    <div class="trecho${r.trecho === null ? " carregando" : ""}">${trecho}</div>
     <div class="chips">${chips(r)}</div>
     <div class="acoes">
       <a href="${esc(r.url_original)}#page=${r.pagina}" target="_blank" rel="noopener">Abrir o original na página ${r.pagina}</a>
@@ -611,6 +647,7 @@ async function continuar(){
     }
     if(estado !== meu) return; // nova pesquisa começou
     linhas.forEach(r => s.atos ? desenharAto(r, ano) : desenhar(r, ano));
+    if(!s.atos && s.f.expr) preencherTrechos(s, ano, linhas);
     novos += linhas.length; s.total += linhas.length;
     if(linhas.length < POR_VEZ){ s.i++; s.offset = 0; } else { s.offset += POR_VEZ; }
   }
