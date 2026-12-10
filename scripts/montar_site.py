@@ -13,6 +13,7 @@ import shutil
 import sqlite3
 import sys
 import tempfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -146,9 +147,13 @@ def main():
     anos.sort(key=lambda x: -x["ano"])
     (saida / "anos.json").write_text(json.dumps(anos, ensure_ascii=False))
     (saida / "fora.json").write_text(json.dumps(sorted(fora)))
+    # hora desta publicação, no horário de Roraima (UTC-4, sem horário de verão): "Última atualização" no topo do site
+    agora = datetime.now(timezone(timedelta(hours=-4))).replace(microsecond=0)
+    (saida / "atualizacao.json").write_text(json.dumps({"em": agora.isoformat()}))
     # cabeçalhos do Cloudflare Pages: configs nunca em cache, pedaços em cache longo
     (saida / "_headers").write_text(
         "/anos.json\n  Cache-Control: no-cache\n"
+        "/atualizacao.json\n  Cache-Control: no-cache\n"
         "/downloads.json\n  Cache-Control: no-cache\n"
         "/ementario.json\n  Cache-Control: no-cache\n"
         "/db/*/config.json\n  Cache-Control: no-cache\n"
