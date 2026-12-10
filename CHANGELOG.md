@@ -9,6 +9,8 @@ ou o e-mail marcio.janio.campos.azevedo@gmail.com.
 ---
 
 ## 10/12/2026
+- **Busca mais rápida:** os resultados aparecem antes dos trechos destacados, que chegam em seguida.
+  O primeiro resultado passou de 15 a 25 segundos para 3 a 7 segundos.
 - **Aviso de atualização** sob a busca: "Atualizado até o DOE nº …, de …". Se passar de 10 dias sem edição nova,
   o aviso fica amarelo e sugere conferir na Imprensa Oficial.
 - **Como pesquisar:** botão ao lado de "Busca avançada" com exemplos clicáveis (frase exata entre aspas,
