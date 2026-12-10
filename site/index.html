@@ -86,6 +86,15 @@
   .acoes a,.acoes button{color:var(--azul);text-decoration:none;background:none;border:0;padding:0;font:inherit;cursor:pointer}
   .acoes a:hover,.acoes button:hover{text-decoration:underline}
   .completo{background:#f8f9fa;border:1px solid #eee;border-radius:8px;padding:14px;margin-top:10px;font-size:13.5px;line-height:1.5;white-space:pre-wrap;max-height:420px;overflow:auto}
+  .atualizacao-topo{margin:6px 0 0;font-size:13.5px;font-weight:500;color:var(--texto)}
+  /* barra de carregamento da pesquisa: listras andando enquanto procura; enche conforme os trechos chegam */
+  .progresso{position:sticky;top:0;z-index:30;height:8px;margin:22px 0 -14px;border-radius:999px;background:#e8eef7;overflow:hidden;box-shadow:inset 0 1px 2px rgba(0,0,0,.08)}
+  .progresso[hidden]{display:none}
+  .progresso .barra{height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,#0b4ea2,#138a3e 45%,#f4c20d 75%,#d62b2b);transition:width .35s ease}
+  .progresso.indet .barra{width:100%!important;background:repeating-linear-gradient(115deg,#0b4ea2 0 22px,#138a3e 22px 44px,#f4c20d 44px 66px,#d62b2b 66px 88px);background-size:176px 100%;animation:andar .9s linear infinite}
+  .progresso.some{opacity:0;transition:opacity .5s ease .3s}
+  @keyframes andar{to{background-position:176px 0}}
+  @media (prefers-reduced-motion:reduce){.progresso.indet .barra{animation:none;opacity:.7}}
   .mais{display:block;margin:24px auto;border:1px solid var(--borda);background:#fff;color:var(--azul);font:500 14px Roboto,sans-serif;padding:10px 26px;border-radius:20px;cursor:pointer}
   .baixar{margin:6px 0 6px;border:1px solid var(--borda);border-radius:12px;padding:16px 18px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;background:#f5f8fc}
   .baixar .tit{display:flex;align-items:center;gap:10px;font-weight:500;font-size:15px;color:#0b4ea2;flex:1 1 260px}
@@ -206,6 +215,7 @@
     <p class="subtitulo"><b>Consulta rápida de atos oficiais</b></p>
     <p class="fonte-topo">Diário Oficial do Estado de Roraima · fonte oficial:
       <a href="https://www.imprensaoficial.rr.gov.br/" target="_blank" rel="noopener">imprensaoficial.rr.gov.br</a></p>
+    <p id="ultima-atualizacao" class="atualizacao-topo" hidden></p>
   </div>
 
   <nav class="abas" aria-label="Seções">
@@ -266,7 +276,8 @@
   </div>
 
 
-  <div id="resumo" class="resumo"></div>
+  <div id="progresso" class="progresso" role="progressbar" aria-label="Pesquisando" aria-valuemin="0" aria-valuemax="100" hidden><div class="barra"></div></div>
+  <div id="resumo" class="resumo" aria-live="polite"></div>
   <div id="resultados"></div>
   <button id="mais" class="mais" hidden>Carregar mais resultados</button>
   </section>
@@ -572,10 +583,28 @@ function desenharAto(r, ano){
 
 // Preenche os trechos destacados dos cartões já desenhados, de 5 em 5 (o primeiro grupo aparece logo).
 // Para se outra pesquisa começar. Uma fila por ano: o mesmo banco não recebe dois lotes ao mesmo tempo.
+// ---- Barra de carregamento. Enquanto procura os resultados: listras andando (não se sabe quanto falta).
+// Depois que eles aparecem: enche de verdade, conforme os trechos destacados chegam. Some ao terminar.
+const progresso = {
+  el: () => $("#progresso"),
+  inicio(){ const e = this.el(); clearTimeout(this.t); e.hidden = false; e.classList.remove("some"); e.classList.add("indet"); e.removeAttribute("aria-valuenow"); },
+  valor(f){ const e = this.el(); e.classList.remove("indet"); e.querySelector(".barra").style.width = Math.round(f * 100) + "%"; e.setAttribute("aria-valuenow", Math.round(f * 100)); },
+  fim(){ this.valor(1); const e = this.el(); e.classList.add("some"); clearTimeout(this.t); this.t = setTimeout(() => { e.hidden = true; e.classList.remove("some"); }, 900); },
+  // chamada sempre que algo muda: decide o que mostrar para a pesquisa s
+  atualizar(s){
+    if(estado !== s) return;
+    if(s.buscando) return;  // ainda procurando: listras
+    // os cartões já na tela valem 20%; os trechos enchem os outros 80% (a barra nunca volta para trás)
+    if(s.trechosFeitos < s.trechosPend) this.valor(0.2 + 0.8 * s.trechosFeitos / s.trechosPend);
+    else this.fim();
+  }
+};
+
 const filaTrechos = {};
 function preencherTrechos(s, ano, linhas){
   const pend = linhas.filter(r => r.trecho === null && r._div);
   if(!pend.length) return;
+  s.trechosPend += pend.length;
   const anterior = filaTrechos[ano] || Promise.resolve();
   filaTrechos[ano] = anterior.then(async () => {
     const db = (await banco(ano)).db;
@@ -595,8 +624,10 @@ function preencherTrechos(s, ano, linhas){
         if(t) el.innerHTML = esc(t).replaceAll(MARCA_A, "<mark>").replaceAll(MARCA_B, "</mark>").replace(/\n{2,}/g, "\n");
         else el.textContent = "(trecho indisponível — use \"Ver texto completo da página\")";
       }
+      s.trechosFeitos += grupo.length;
+      progresso.atualizar(s);
     }
-  }).catch(e => console.error(e));
+  }).catch(e => { console.error(e); s.trechosFeitos = s.trechosPend; progresso.atualizar(s); });
 }
 
 function desenhar(r, ano){
@@ -634,9 +665,11 @@ async function continuar(){
   const s = estado, meu = s;
   $("#mais").hidden = true;
   let novos = 0;
+  s.trechosPend = (s.trechosPend || 0) - (s.trechosFeitos || 0); s.trechosFeitos = 0;  // a barra conta só este lote
+  s.buscando = true; progresso.inicio();
   while(novos < POR_VEZ && s.i < s.fila.length){
     const ano = s.fila[s.i];
-    $("#resumo").innerHTML = `<span>${s.total ? s.total + " resultado(s) até agora · " : ""}procurando em ${ano}…</span>`;
+    $("#resumo").innerHTML = s.total ? `<span>${s.total} resultado(s) até agora</span>` : "";
     for(let j = 1; j <= 2 && s.i + j < s.fila.length; j++) pedir(s, s.fila[s.i + j], 0);
     let linhas;
     try { linhas = await pedir(s, ano, s.offset); }
@@ -646,7 +679,7 @@ async function continuar(){
       $("#resultados").insertAdjacentHTML("beforeend", `<div class="erro">Erro ao consultar ${ano}: ${esc(msg.includes("fts5") ? "a expressão de busca não é válida" : msg)}</div>`);
       s.i++; s.offset = 0; continue;
     }
-    if(estado !== meu) return; // nova pesquisa começou
+    if(estado !== meu) return; // nova pesquisa começou (a barra é dela agora)
     linhas.forEach(r => s.atos ? desenharAto(r, ano) : desenhar(r, ano));
     if(!s.atos && s.f.expr) preencherTrechos(s, ano, linhas);
     novos += linhas.length; s.total += linhas.length;
@@ -665,6 +698,7 @@ async function continuar(){
   }
   if(!s.total) $("#resultados").innerHTML = `<div class="vazio">Nada encontrado. Tente outras palavras, "Qualquer palavra" ou um período maior.</div>`;
   $("#mais").hidden = acabou;
+  s.buscando = false; progresso.atualizar(s);
 }
 
 function pesquisar(ev){
@@ -677,6 +711,7 @@ function pesquisar(ev){
   f.natureza = $("#natureza").value;
   if(!f.expr && !f.area && !f.orgao && !f.categoria && !f.tipo && !$("#de").value && f.natureza === "todos"){
     $("#resultados").innerHTML = `<div class="vazio">Digite um termo ou escolha ao menos um filtro.</div>`;
+    estado = null; $("#progresso").hidden = true;
     return;
   }
   f.tipo = $("#tipo").value;
@@ -687,7 +722,7 @@ function pesquisar(ev){
   if(f.ordem === "antigos") fila.sort((a,b) => a-b); else fila.sort((a,b) => b-a);
   $("#resultados").innerHTML = "";
   if(atos) fila = fila.filter(a => infoAno(a).atos > 0);
-  estado = {f, fila, i: 0, offset: 0, total: 0, cache: new Map(), atos, rx: regexTermos($("#q").value, $("#modo").value)};
+  estado = {f, fila, i: 0, offset: 0, total: 0, cache: new Map(), atos, trechosPend: 0, trechosFeitos: 0, buscando: false, rx: regexTermos($("#q").value, $("#modo").value)};
   const params = new URLSearchParams({v: "2"});
   for(const k of CAMPOS_URL){ const val = $("#" + k).value; if(val && val !== padrao(k)) params.set(k, val); }
   history.replaceState(null, "", "?" + params);
@@ -730,6 +765,15 @@ function mostrarStatus(a){
   document.addEventListener("click", e => { if(!box.hidden && !box.contains(e.target) && !btn.contains(e.target)) abrir(false); });
   box.querySelectorAll(".ex").forEach(b => b.addEventListener("click", () => { $("#q").value = b.dataset.q; abrir(false); pesquisar(); }));
 })();
+
+// "Última atualização: 10/12/2026 às 19h29": hora em que o robô publicou o site pela última vez
+fetch("atualizacao.json", {cache: "no-store"}).then(r => r.ok ? r.json() : null).then(j => {
+  const m = j && /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(j.em || "");
+  if(!m) return;
+  const el = $("#ultima-atualizacao");
+  el.textContent = `Última atualização: ${m[3]}/${m[2]}/${m[1]} às ${+m[4]}h${m[5] === "00" ? "" : m[5]}`;
+  el.hidden = false;
+}).catch(() => {});
 
 (async function iniciar(){
   try{
