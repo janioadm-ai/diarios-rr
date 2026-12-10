@@ -99,6 +99,10 @@ def main():
         ed, pg, d1, d2, ocr = con.execute(
             "SELECT COUNT(*), COALESCE(SUM(paginas),0), MIN(data), MAX(data), "
             "COALESCE(SUM(ocr),0) FROM edicoes").fetchone()
+        # número da edição mais recente (o site mostra "Atualizado até o DOE nº ...")
+        ult = con.execute("SELECT edicao FROM edicoes WHERE data = (SELECT MAX(data) FROM edicoes) "
+                          "ORDER BY id DESC LIMIT 1").fetchone()
+        ultima_edicao = (ult[0] or "").strip() if ult else ""
         # Se a numeração interna das páginas segue a ordem das datas, o site ordena por ela (bem mais rápido)
         inversoes = con.execute("SELECT COUNT(*) FROM meta a JOIN meta b ON b.id = a.id + 1 "
                                 "WHERE b.data < a.data").fetchone()[0]
@@ -126,7 +130,7 @@ def main():
         tamanho, n = publicar_banco(banco, saida, ano)
         tmp.unlink(missing_ok=True)  # cópia temporária: libera disco
         anos.append({"ano": int(ano), "edicoes": ed, "paginas": pg, "inicio": d1,
-                     "fim": d2, "com_ocr": ocr, "ordem_por_id": inversoes == 0, "atos": n_atos, "mb": round(tamanho / 1e6, 1)})
+                     "fim": d2, "ultima_edicao": ultima_edicao, "com_ocr": ocr, "ordem_por_id": inversoes == 0, "atos": n_atos, "mb": round(tamanho / 1e6, 1)})
         print(f"{ano}: {ed} edições, {pg} páginas, {n_atos} atos, {tamanho/1e6:.0f} MB em {n} pedaço(s)")
 
     # ementário de normas: um banco só, com todas as normas em ordem cronológica

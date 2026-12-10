@@ -166,6 +166,24 @@
   .vazio,.erro{text-align:center;color:var(--suave);padding:40px 0;font-size:14px}
   .erro{color:#b3261e}
   .acervo{font-size:12px;color:var(--suave);text-align:left;margin-top:40px}
+  /* "Busca avançada" e "Como pesquisar" lado a lado */
+  .opcoes{display:flex;justify-content:center;flex-wrap:wrap;gap:0 14px;margin:0 0 22px}
+  .opcoes .avancada{margin:0}
+  .interr{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;border:1.5px solid currentColor;border-radius:50%;font-size:11px;font-weight:700;line-height:1;vertical-align:1px}
+  .dicas{max-width:660px;margin:-8px auto 22px;padding:14px 18px;border:1px solid #b6c8e6;background:#f5f8fc;border-radius:12px;font-size:13.5px;line-height:1.5}
+  .dicas[hidden]{display:none}
+  .dicas p{margin:0 0 8px;color:var(--suave)}
+  .dicas p.peq{margin:10px 0 0;font-size:12.5px}
+  .dicas ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+  .dicas li{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px}
+  .dicas .ex{border:1px solid #b6c8e6;background:#fff;color:var(--azul);font:500 13px Roboto,monospace;padding:3px 10px;border-radius:999px;cursor:pointer}
+  .dicas .ex:hover{background:#e8f0fb}
+  .dicas span{color:var(--texto)}
+  /* situação do acervo, sob a busca */
+  .status{max-width:660px;margin:-10px auto 18px;text-align:center;font-size:12.5px;color:var(--suave)}
+  .status::before{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:#138a3e;margin-right:7px;vertical-align:1px}
+  .status.velho{color:#8a5a00}
+  .status.velho::before{background:#f4c20d}
   /* botão de sugestão/erro (abre o e-mail do usuário com o link da página já preenchido) */
   .feedback{position:fixed;right:16px;bottom:16px;z-index:40;display:inline-flex;align-items:center;gap:7px;padding:9px 15px;border-radius:999px;background:#fff;color:var(--azul);border:1px solid #b6c8e6;font:500 13px Roboto,sans-serif;text-decoration:none;box-shadow:0 2px 8px rgba(0,0,0,.15)}
   .feedback:hover{background:#f3f7fd}
@@ -199,7 +217,21 @@
     <input id="q" type="search" placeholder="Pesquise nomes, leis, processos, órgãos ou palavras...">
     <button type="submit">Pesquisar</button>
   </form>
-  <button type="button" class="avancada" id="avancada" aria-expanded="false" aria-controls="filtros">Busca avançada ▾</button>
+  <div class="opcoes">
+    <button type="button" class="avancada" id="avancada" aria-expanded="false" aria-controls="filtros">Busca avançada ▾</button>
+    <button type="button" class="avancada" id="dicas-btn" aria-expanded="false" aria-controls="dicas"><span class="interr" aria-hidden="true">?</span> Como pesquisar</button>
+  </div>
+  <div class="dicas" id="dicas" role="region" aria-label="Como pesquisar" hidden>
+    <p>Clique num exemplo para testar:</p>
+    <ul>
+      <li><button type="button" class="ex" data-q="&quot;regime de adiantamento&quot;">"regime de adiantamento"</button> <span>aspas: busca a <b>frase exata</b>, na mesma ordem</span></li>
+      <li><button type="button" class="ex" data-q="diárias -viagem">diárias -viagem</button> <span>sinal de <b>menos</b>: exclui o termo da busca</span></li>
+      <li><button type="button" class="ex" data-q="adiant*">adiant*</button> <span><b>asterisco</b>: palavras que começam assim (adiantamento, adiantar…)</span></li>
+      <li><button type="button" class="ex" data-q="portaria 2024 exoneração">portaria 2024 exoneração</button> <span>várias palavras: o ato precisa ter <b>todas</b> (mude em Busca avançada &gt; Correspondência)</span></li>
+    </ul>
+    <p class="peq">Acentos, maiúsculas e palavras como "de", "da" e "do" são ignorados. Para filtrar por tipo de ato, órgão ou período, use a <b>Busca avançada</b>.</p>
+  </div>
+  <p id="status-acervo" class="status" hidden></p>
 
   <div class="filtros" id="filtros" hidden>
     <label>Área (menção)<select id="area"><option value="">Todas</option></select></label>
@@ -633,6 +665,34 @@ function preencher(id, obj){
     .forEach(k => sel.insertAdjacentHTML("beforeend", `<option>${esc(k)}</option>`));
 }
 
+// "Atualizado até o DOE nº X, de DD/MM/AAAA (há N dias)". Só afirma o que sabe: a última edição indexada.
+// O robô publica quando há edição nova, então não existe "conferido em"; passando de 10 dias, o aviso fica âmbar
+// (recesso e feriados são comuns, por isso o texto manda conferir na Imprensa Oficial, sem dizer que há erro).
+function mostrarStatus(a){
+  const el = $("#status-acervo");
+  if(!el || !a || !a.fim) return;
+  const [y, m, d] = a.fim.split("-").map(Number);
+  const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+  const dias = Math.max(0, Math.round((hoje - new Date(y, m - 1, d)) / 864e5));
+  const quando = dias === 0 ? "hoje" : dias === 1 ? "ontem" : `há ${dias} dias`;
+  const velho = dias > 10;
+  el.textContent = `Atualizado até ${a.ultima_edicao ? "o DOE nº " + a.ultima_edicao + ", de " : "a edição de "}${dataBR(a.fim)} (${quando})`
+    + (velho ? ". Pode haver edições mais recentes: confira na Imprensa Oficial." : "");
+  el.classList.toggle("velho", velho);
+  el.hidden = false;
+}
+
+// popover "Como pesquisar": abre/fecha, fecha com Esc ou clique fora; os exemplos preenchem a busca e pesquisam
+(function(){
+  const btn = $("#dicas-btn"), box = $("#dicas");
+  if(!btn || !box) return;
+  const abrir = on => { box.hidden = !on; btn.setAttribute("aria-expanded", String(on)); };
+  btn.addEventListener("click", () => abrir(box.hidden));
+  document.addEventListener("keydown", e => { if(e.key === "Escape" && !box.hidden){ abrir(false); btn.focus(); } });
+  document.addEventListener("click", e => { if(!box.hidden && !box.contains(e.target) && !btn.contains(e.target)) abrir(false); });
+  box.querySelectorAll(".ex").forEach(b => b.addEventListener("click", () => { $("#q").value = b.dataset.q; abrir(false); pesquisar(); }));
+})();
+
 (async function iniciar(){
   try{
     const [anos, cl, tx] = await Promise.all([fetch("anos.json").then(r => r.json()), fetch("classificacao.json").then(r => r.json()),
@@ -648,6 +708,7 @@ function preencher(id, obj){
       $("#de").min = ini; $("#ate").max = fim;
       const ed = ANOS.reduce((s,a) => s + a.edicoes, 0), pg = ANOS.reduce((s,a) => s + a.paginas, 0);
       $("#acervo").textContent = `Acervo: ${ed.toLocaleString("pt-BR")} edições · ${pg.toLocaleString("pt-BR")} páginas · de ${dataBR(ini)} a ${dataBR(fim)}. Atualização automática diária.`;
+      mostrarStatus(ANOS[0]);
       fetch("fora.json").then(r => r.ok ? r.json() : []).then(f => { if(f.length) $("#acervo").textContent += ` Anos já processados, ainda não publicados: ${f.join(", ")}.`; }).catch(() => {});
     } else {
       $("#acervo").textContent = "O acervo ainda está sendo montado. Volte mais tarde.";
