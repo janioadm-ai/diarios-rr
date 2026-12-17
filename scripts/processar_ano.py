@@ -33,6 +33,9 @@ RX_DOE_FORM = re.compile(r"""name=["']doe["'][^>]*?value=["']([^"']+?\.pdf)["']|
 RX_DATA_ARQ = re.compile(r"(\d{4})(\d{2})(\d{2})")
 
 
+DIAS_RECENTES = 10  # dias recentes conferidos pelo endereço padrão, além da lista do mês
+
+
 def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
 
@@ -80,10 +83,11 @@ def listar_pdfs_do_mes(sessao, ano, mes):
     return achados
 
 
-def adivinhar_pdfs_do_mes(sessao, ano, mes):
-    """Plano B, se a página do mês não listar nada: testa doe-AAAAMMDD.pdf dia a dia."""
+def adivinhar_pdfs_do_mes(sessao, ano, mes, desde=None):
+    """Plano B, se a página do mês não listar nada: testa doe-AAAAMMDD.pdf dia a dia.
+    Com `desde`, testa só a partir dessa data (usado para completar os dias recentes)."""
     achados = []
-    dia = dt.date(ano, mes, 1)
+    dia = max(dt.date(ano, mes, 1), desde) if desde else dt.date(ano, mes, 1)
     while dia.month == mes and dia <= dt.date.today():
         url = f"{BASE_URL}/_edicoes/{ano}/{mes:02d}/doe-{dia:%Y%m%d}.pdf"
         r = sessao.head(url, timeout=60, allow_redirects=True)
@@ -189,6 +193,15 @@ def main():
         achados = listar_pdfs_do_mes(sessao, ano, mes)
         if not achados:
             achados = adivinhar_pdfs_do_mes(sessao, ano, mes)
+        else:
+            # A página do mês às vezes demora dias para listar as edições novas.
+            # Por isso, nos últimos dias, também testa o endereço padrão de cada dia.
+            recente = hoje - dt.timedelta(days=DIAS_RECENTES)
+            if (ano, mes) >= (recente.year, recente.month):
+                extras = [u for u in adivinhar_pdfs_do_mes(sessao, ano, mes, desde=recente) if u not in achados]
+                if extras:
+                    log(f"  {len(extras)} edição(ões) ainda fora da lista do mês: " + ", ".join(u.rsplit('/', 1)[-1] for u in extras))
+                    achados += extras
         log(f"{ano}-{mes:02d}: {len(achados)} PDF(s) listados")
         links += [(data_do_link(u, ano, mes), u) for u in achados]
     links = sorted(set(links))
