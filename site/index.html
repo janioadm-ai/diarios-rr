@@ -128,6 +128,19 @@
   .btn{border:0;background:#0b4ea2;color:#fff;font:500 14px Roboto,sans-serif;padding:10px 20px;border-radius:6px;cursor:pointer;text-decoration:none}
   .btn.claro{background:#fff;color:#0b4ea2;border:1px solid #b6c8e6}
   .btn:hover{filter:brightness(1.08)}
+  /* dossiê por CPF */
+  .d-intro{font-size:14.5px;line-height:1.6;margin:0 0 16px;color:var(--texto)}
+  .d-tipos{border:1px solid var(--borda);border-radius:10px;padding:12px 16px 14px;margin:14px 0 0}
+  .d-tipos legend{font-size:12.5px;padding:0 6px}
+  .d-tipos label{display:inline-flex;align-items:center;gap:6px;font-size:14px;margin:6px 18px 0 0;cursor:pointer}
+  .d-tipos .d-todos{display:flex;margin:2px 0 6px}
+  .d-erro{color:#b3261e;font-size:14px;margin:10px 0 0}
+  .d-item{border-top:1px solid #e0e3e7;padding:14px 4px}
+  .d-item .tit{font-weight:700;color:#0b4ea2;font-size:15px}
+  .d-item .em{font-size:14.5px;line-height:1.55;margin:4px 0}
+  .d-item .meta{font-size:13px;color:var(--suave);line-height:1.6}
+  .d-item .meta a{color:var(--azul);text-decoration:none}.d-item .meta a:hover{text-decoration:underline}
+  .d-item .trecho{font-size:13.5px;line-height:1.55;margin:6px 0 0;padding:8px 12px;background:#f3f5f8;border-radius:6px;overflow-wrap:anywhere}
   .e-status{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:22px 0 10px}
   .e-status h3{margin:0;font-size:16px;font-weight:500}
   .e-tab{border-top:1px solid #e0e3e7}
@@ -217,6 +230,7 @@
   <nav class="abas" aria-label="Seções">
     <a href="#" data-aba="pesquisa" class="ativa">Pesquisa geral</a>
     <a href="#ementario" data-aba="ementario">Ementário de normas</a>
+    <a href="#dossie" data-aba="dossie">Dossiê por CPF</a>
     <a href="#download" data-aba="download">Download</a>
   </nav>
 
@@ -254,6 +268,7 @@
     </select></label>
     <label>De<input id="de" type="date"></label>
     <label>Até<input id="ate" type="date"></label>
+    <label>Nº do diário<input id="edicao" inputmode="numeric" placeholder="ex.: 5104" maxlength="6"></label>
     <label>Correspondência<select id="modo">
       <option value="todas">Todas as palavras</option>
       <option value="qualquer">Qualquer palavra</option>
@@ -311,6 +326,30 @@
     </div>
     <button id="e-mais" class="mais" hidden>Carregar mais normas</button>
     <p class="nota">Ementário: leis, decretos regulamentares, tributários e de calamidade, portarias normativas, resoluções, instruções normativas e deliberações publicados no Diário Oficial. Relacionamentos lidos automaticamente da ementa; confira sempre a publicação original.</p>
+  </section>
+  <section id="aba-dossie" hidden aria-label="Dossiê por CPF">
+    <form id="d-form" autocomplete="off" novalidate>
+      <p class="d-intro">Reúne em um arquivo os atos do Diário Oficial que citam uma pessoa. Informe o <b>CPF</b> e o <b>nome completo</b>, como aparece no Diário: o ato precisa conter os dois. A busca também encontra o CPF publicado com máscara (***.456.789-**).</p>
+      <div class="e-form">
+        <label>CPF<input id="d-cpf" inputmode="numeric" placeholder="000.000.000-00" maxlength="14"></label>
+        <label class="larga">Nome completo<input id="d-nome" placeholder="ex.: Maria da Silva Souza" maxlength="120"></label>
+        <label>Período<span class="par"><select id="d-de" aria-label="Ano inicial"></select><select id="d-ate" aria-label="Ano final"></select></span></label>
+      </div>
+      <fieldset class="d-tipos">
+        <legend>Tipos de ato</legend>
+        <label class="d-todos"><input type="checkbox" id="d-todos" checked> <b>Todos</b></label>
+        <div id="d-grupos"></div>
+      </fieldset>
+      <p id="d-erro" class="d-erro" role="alert" hidden></p>
+      <div class="e-botoes">
+        <button type="button" class="btn claro" id="d-limpar">Limpar</button>
+        <button type="submit" class="btn">Pesquisar</button>
+      </div>
+    </form>
+    <div id="d-prog" class="progresso" role="progressbar" aria-label="Montando o dossiê" aria-valuemin="0" aria-valuemax="100" hidden><div class="barra"></div></div>
+    <div class="e-status"><h3 id="d-total" aria-live="polite"></h3><span><button type="button" class="btn" id="d-pdf" hidden>Gerar dossiê (PDF)</button></span></div>
+    <div id="d-lista"></div>
+    <p class="nota">O dossiê mostra só o que foi encontrado no acervo indexado deste site: nomes escritos de outro jeito ou textos lidos por imagem (OCR) podem ficar de fora. Confira sempre no Diário Oficial. Os dados são públicos, mas use o dossiê com responsabilidade e respeite a Lei Geral de Proteção de Dados (Lei nº 13.709/2018).</p>
   </section>
   <section id="aba-download" hidden aria-label="Download">
     <section class="baixar" id="baixar" aria-label="Baixar ano completo">
@@ -431,6 +470,7 @@ async function consultarAno(ano, f, offset){
   for(const [col, val] of [["areas", f.area], ["orgaos", f.orgao], ["categorias", f.categoria]]){
     if(val){ w.push(`m.${col} LIKE ?`); p.push(`%|${val}|%`); }
   }
+  if(f.edicao){ w.push("m.edicao_id IN (SELECT id FROM edicoes WHERE CAST(edicao AS INTEGER) = ?)"); p.push(+f.edicao); }
   const cols = `m.id, m.data, m.pagina, m.orgaos, m.areas, m.categorias, m.tipos,
      e.edicao, e.paginas AS total, e.url_original, e.url_copia, e.ocr`;
   const porId = infoAno(ano).ordem_por_id === true;
@@ -479,6 +519,7 @@ async function consultarAtos(ano, f, offset){
   else if(f.natureza === "rot") w.push("a.rotina <> ''");
   else if(f.natureza.startsWith("r:")){ w.push("a.rotina = ?"); p.push(f.natureza.slice(2)); }
   if(f.orgao){ w.push("a.orgao LIKE ?"); p.push(`%|${f.orgao}|%`); }
+  if(f.edicao){ w.push("a.edicao_id IN (SELECT id FROM edicoes WHERE CAST(edicao AS INTEGER) = ?)"); p.push(+f.edicao); }
   let joinMeta = "";
   for(const [col, val] of [["areas", f.area], ["categorias", f.categoria]]){
     if(val){ joinMeta = "JOIN meta m ON m.id = a.meta_id"; w.push(`m.${col} LIKE ?`); p.push(`%|${val}|%`); }
@@ -702,10 +743,11 @@ function pesquisar(ev){
   const f = {
     expr: expressao($("#q").value, $("#modo").value),
     area: $("#area").value, orgao: $("#orgao").value, categoria: $("#categoria").value, tipo: $("#tipo").value,
-    de: $("#de").value || "1900-01-01", ate: $("#ate").value || "2999-12-31", ordem: $("#ordem").value
+    de: $("#de").value || "1900-01-01", ate: $("#ate").value || "2999-12-31", ordem: $("#ordem").value,
+    edicao: $("#edicao").value.replace(/\D/g, "").replace(/^0+/, "")
   };
   f.natureza = $("#natureza").value;
-  if(!f.expr && !f.area && !f.orgao && !f.categoria && !f.tipo && !$("#de").value && f.natureza === "todos"){
+  if(!f.expr && !f.area && !f.orgao && !f.categoria && !f.tipo && !$("#de").value && !f.edicao && f.natureza === "todos"){
     $("#resultados").innerHTML = `<div class="vazio">Digite um termo ou escolha ao menos um filtro.</div>`;
     estado = null; $("#progresso").hidden = true;
     return;
@@ -725,7 +767,7 @@ function pesquisar(ev){
   continuar();
 }
 
-const CAMPOS_URL = ["q","area","orgao","categoria","tipo","natureza","de","ate","modo","ordem","ver"];
+const CAMPOS_URL = ["q","area","orgao","categoria","tipo","natureza","de","ate","edicao","modo","ordem","ver"];
 function padrao(id){ const c = $("#" + id); return c.tagName === "SELECT" ? c.options[0].value : ""; }
 
 function preencher(id, obj){
@@ -805,6 +847,203 @@ fetch("atualizacao.json", {cache: "no-store"}).then(r => r.ok ? r.json() : null)
     if(id && id.email) $("#usuario").innerHTML = `${esc(id.email)} · <a href="/cdn-cgi/access/logout">Sair</a>`;
   }).catch(() => {});
 })();
+
+
+// ======================= DOSSIÊ POR CPF =======================
+// Atos que contêm o NOME e o CPF da pessoa (inteiro ou com máscara ***.456.789-**), por tipo de ato.
+let DOSSIE = null, dIniciado = false;
+const soDigitos = t => String(t || "").replace(/\D/g, "");
+function cpfValido(c){
+  if(c.length !== 11 || /^(\d)\1{10}$/.test(c)) return false;
+  for(const n of [9, 10]){
+    let s = 0;
+    for(let i = 0; i < n; i++) s += +c[i] * (n + 1 - i);
+    if((s * 10) % 11 % 10 !== +c[n]) return false;
+  }
+  return true;
+}
+const cpfMascara = c => `***.${c.slice(3,6)}.${c.slice(6,9)}-**`;
+// no dossiê nenhum CPF aparece inteiro (nem o da pessoa, nem o de terceiros citados no mesmo ato)
+const mascararCpfs = t => String(t || "").replace(/\b\d{3}[.\s]?(\d{3})[.\s]?(\d{3})[-.\s]?\d{2}\b/g, "***.$1.$2-**");
+async function iniciarDossie(){
+  if(dIniciado) return; dIniciado = true;
+  if(!ANOS.length) await new Promise(ok => window.addEventListener("acervo-pronto", ok, {once: true}));
+  const tx = await fetch("tipos.json").then(r => r.json()).catch(() => ({grupos: []}));
+  $("#d-grupos").innerHTML = tx.grupos.map(([g]) => `<label><input type="checkbox" class="d-g" value="${esc(g)}" checked> ${esc(g)}</label>`).join("");
+  const sinc = () => { const gs = [...document.querySelectorAll(".d-g")]; $("#d-todos").checked = gs.every(x => x.checked); };
+  document.querySelectorAll(".d-g").forEach(x => x.addEventListener("change", sinc));
+  $("#d-todos").addEventListener("change", e => document.querySelectorAll(".d-g").forEach(x => x.checked = e.target.checked));
+  const anos = ANOS.filter(a => a.atos > 0).map(a => a.ano).sort((a, b) => a - b);
+  $("#d-de").innerHTML = anos.map(a => `<option>${a}</option>`).join("");
+  $("#d-ate").innerHTML = anos.map(a => `<option>${a}</option>`).join("");
+  if(anos.length){ $("#d-de").value = anos[0]; $("#d-ate").value = anos[anos.length - 1]; }
+  $("#d-cpf").addEventListener("input", e => {
+    const d = soDigitos(e.target.value).slice(0, 11);
+    e.target.value = d.replace(/^(\d{3})(\d)/, "$1.$2").replace(/^(\d{3})\.(\d{3})(\d)/, "$1.$2.$3").replace(/\.(\d{3})(\d{1,2})$/, ".$1-$2");
+  });
+  $("#d-form").addEventListener("submit", dPesquisar);
+  $("#d-limpar").addEventListener("click", () => {
+    $("#d-cpf").value = ""; $("#d-nome").value = ""; $("#d-todos").checked = true;
+    document.querySelectorAll(".d-g").forEach(x => x.checked = true);
+    if(anos.length){ $("#d-de").value = anos[0]; $("#d-ate").value = anos[anos.length - 1]; }
+    $("#d-lista").innerHTML = ""; $("#d-total").textContent = ""; $("#d-pdf").hidden = true; $("#d-erro").hidden = true; DOSSIE = null;
+  });
+  $("#d-pdf").addEventListener("click", dGerarPdf);
+}
+
+function dErro(msg){ $("#d-erro").textContent = msg; $("#d-erro").hidden = !msg; }
+// trecho da página em volta do CPF (ou do nome), com destaque
+function dTrecho(texto, cpf, nome){
+  if(!texto) return "";
+  const t = texto.replace(/\s+/g, " ");
+  const rxCpf = new RegExp(`(?:\\d{3}|\\*{3})[.\\s]?${cpf.slice(3,6)}[.\\s]?${cpf.slice(6,9)}[-.\\s]?(?:\\d{2}|\\*{2})`);
+  const rxNome = regexTermos(`"${nome}"`, "exata");
+  let m = rxCpf.exec(t), i = m ? m.index : -1;
+  if(i < 0 && rxNome){ rxNome.lastIndex = 0; const mn = rxNome.exec(t); i = mn ? mn.index : -1; }
+  if(i < 0) return "";
+  const a = Math.max(0, i - 260), b = Math.min(t.length, i + 260);
+  let tr = (a > 0 ? "… " : "") + t.slice(a, b) + (b < t.length ? " …" : "");
+  return mascararCpfs(tr);
+}
+async function dConsultarAno(ano, f){
+  const db = (await banco(ano)).db;
+  const w = [], p = [];
+  if(f.grupos){ w.push(`a.especie IN (${f.grupos.map(() => "?").join(",")})`); p.push(...f.grupos); }
+  const ids = (await db.query(`SELECT atos_busca.rowid AS id FROM atos_busca JOIN atos a ON a.id = atos_busca.rowid
+    WHERE atos_busca MATCH ? ${w.length ? "AND " + w.join(" AND ") : ""} ORDER BY atos_busca.rowid ASC LIMIT 1000`, [f.expr, ...p])).map(r => r.id);
+  if(!ids.length) return [];
+  const linhas = await db.query(`SELECT a.id, a.data, a.data_ato, a.especie, a.tipo, a.rotina, a.orgao, a.pagina, a.meta_id, a.cabecalho, a.ementa,
+      e.edicao, e.url_original, e.url_copia, e.ocr FROM atos a JOIN edicoes e ON e.id = a.edicao_id
+    WHERE a.id IN (${ids.map(Number).join(",")}) ORDER BY a.id`, []);
+  // trecho: página onde o ato começa e a seguinte (o ato pode continuar)
+  const pags = [...new Set(linhas.flatMap(r => r.meta_id ? [r.meta_id, r.meta_id + 1] : []))];
+  const txt = new Map();
+  for(let k = 0; k < pags.length; k += 40){
+    const lote = pags.slice(k, k + 40);
+    (await db.query(`SELECT id, texto FROM conteudo WHERE id IN (${lote.map(Number).join(",")})`, [])).forEach(r => txt.set(r.id, r.texto));
+  }
+  linhas.forEach(r => {
+    r.trecho = dTrecho(txt.get(r.meta_id), f.cpf, f.nome) || dTrecho(txt.get(r.meta_id + 1), f.cpf, f.nome);
+    r.ano = ano; r.cabecalho = mascararCpfs(r.cabecalho); r.ementa = mascararCpfs(r.ementa);
+  });
+  return linhas;
+}
+async function dPesquisar(ev){
+  ev && ev.preventDefault();
+  dErro("");
+  const cpf = soDigitos($("#d-cpf").value), nome = $("#d-nome").value.trim().replace(/\s+/g, " ");
+  if(!cpfValido(cpf)) return dErro("Informe um CPF válido, com os 11 números.");
+  const palavras = nome.split(" ").filter(w => !PARADAS.has(semAcento(w)));
+  if(palavras.length < 2) return dErro("Informe o nome completo (nome e sobrenome).");
+  const marcados = [...document.querySelectorAll(".d-g:checked")].map(x => x.value);
+  if(!marcados.length) return dErro("Escolha ao menos um tipo de ato.");
+  const todos = marcados.length === document.querySelectorAll(".d-g").length;
+  const nomeFts = nome.replace(/"/g, "");
+  const f = {cpf, nome, grupos: todos ? null : marcados,
+    expr: `${frase(nomeFts)} AND ("${cpf.slice(3,6)} ${cpf.slice(6,9)}" OR "${cpf}")`};
+  const a1 = +$("#d-de").value, a2 = +$("#d-ate").value;
+  const fila = ANOS.filter(a => a.atos > 0 && a.ano >= Math.min(a1, a2) && a.ano <= Math.max(a1, a2)).map(a => a.ano).sort((a, b) => a - b);
+  const meu = DOSSIE = {f, fila, linhas: [], tipos: todos ? "Todos" : marcados.join(", "), periodo: `${Math.min(a1, a2)} a ${Math.max(a1, a2)}`};
+  $("#d-lista").innerHTML = ""; $("#d-pdf").hidden = true;
+  const pr = $("#d-prog"), barra = pr.querySelector(".barra");
+  pr.hidden = false; pr.classList.remove("some"); barra.style.width = "2%";
+  for(let i = 0; i < fila.length; i++){
+    $("#d-total").textContent = `Pesquisando ${fila[i]}… ${meu.linhas.length} ato(s) até agora`;
+    try { meu.linhas.push(...await dConsultarAno(fila[i], f)); }
+    catch(e){ console.error(e); $("#d-lista").insertAdjacentHTML("beforeend", `<div class="erro">Erro ao consultar ${fila[i]}.</div>`); }
+    if(DOSSIE !== meu) return;
+    barra.style.width = `${Math.round((i + 1) / fila.length * 100)}%`;
+  }
+  pr.classList.add("some"); setTimeout(() => { pr.hidden = true; }, 900);
+  const n = meu.linhas.length;
+  $("#d-total").textContent = n ? `${n} ato(s) encontrado(s) para ${nome} · CPF ${cpfMascara(cpf)}` : "";
+  if(!n){ $("#d-lista").innerHTML = `<div class="vazio">Nenhum ato com esse nome e esse CPF no período. Confira a grafia do nome como aparece no Diário Oficial.</div>`; return; }
+  const rx = regexTermos(`"${nome}"`, "exata");
+  $("#d-lista").innerHTML = meu.linhas.map((r, i) => `<div class="d-item">
+    <div class="tit">${i + 1}. ${esc(r.cabecalho || r.tipo)}</div>
+    ${r.ementa ? `<div class="em">${esc(r.ementa)}</div>` : ""}
+    <div class="meta">${esc(r.tipo)}${r.rotina ? " · " + esc(r.rotina) : ""}${(r.orgao || "").split("|").filter(Boolean).length ? " · " + esc((r.orgao || "").split("|").filter(Boolean).join(", ")) : ""}<br>
+      ${r.edicao ? "DOE nº " + esc(r.edicao) + ", de " : "DOE de "}${dataBR(r.data)}, pág. ${r.pagina} ·
+      <a href="${esc(r.url_original)}#page=${r.pagina}" target="_blank" rel="noopener">Abrir no diário</a>${r.url_copia ? ` · <a href="${esc(r.url_copia)}" target="_blank" rel="noopener">Cópia de segurança</a>` : ""}</div>
+    ${r.trecho ? `<div class="trecho">${destacar(r.trecho, rx)}</div>` : ""}
+  </div>`).join("");
+  $("#d-pdf").hidden = false;
+}
+
+// ---- PDF do dossiê (jsPDF + Roboto, carregados só quando a pessoa pede o arquivo)
+let dPdfLib = null;
+function dCarregar(){
+  if(dPdfLib) return dPdfLib;
+  const script = src => new Promise((ok, erro) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = erro; document.head.appendChild(s); });
+  const fonte = arq => fetch("vendor/" + arq).then(r => r.arrayBuffer()).then(b => {
+    let bin = ""; const u = new Uint8Array(b);
+    for(let i = 0; i < u.length; i += 0x8000) bin += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+    return btoa(bin);
+  });
+  dPdfLib = Promise.all([script("vendor/jspdf.umd.min.js"), fonte("Roboto-Regular.ttf"), fonte("Roboto-Bold.ttf"), fonte("Roboto-Italic.ttf")])
+    .then(([, reg, neg, ita]) => ({reg, neg, ita}));
+  return dPdfLib;
+}
+async function dGerarPdf(){
+  const D = DOSSIE; if(!D || !D.linhas.length) return;
+  const bt = $("#d-pdf"); bt.disabled = true; bt.textContent = "Gerando…";
+  try{
+    const fn = await dCarregar();
+    const doc = new window.jspdf.jsPDF({unit: "mm", format: "a4"});
+    doc.addFileToVFS("Roboto-Regular.ttf", fn.reg); doc.addFont("Roboto-Regular.ttf", "Roboto", "normal");
+    doc.addFileToVFS("Roboto-Bold.ttf", fn.neg); doc.addFont("Roboto-Bold.ttf", "Roboto", "bold");
+    doc.addFileToVFS("Roboto-Italic.ttf", fn.ita); doc.addFont("Roboto-Italic.ttf", "Roboto", "italic");
+    const W = 210, M = 16, L = W - 2 * M, AZUL = [11, 78, 162], CINZA = [95, 99, 104], TX = [32, 33, 36];
+    let y = 0;
+    const agora = new Date();
+    const gerado = `${String(agora.getDate()).padStart(2, "0")}/${String(agora.getMonth() + 1).padStart(2, "0")}/${agora.getFullYear()} às ${agora.getHours()}h${String(agora.getMinutes()).padStart(2, "0")}`;
+    const faixa = () => { [[0, 70, [11, 78, 162]], [80, 80, [19, 138, 62]], [160, 30, [244, 194, 13]], [190, 20, [214, 43, 43]]].forEach(([x, w, c]) => { doc.setFillColor(...c); doc.rect(x, 0, w, 2.2, "F"); }); };
+    const novaPagina = () => { doc.addPage(); faixa(); y = 14; };
+    const precisa = h => { if(y + h > 280) novaPagina(); };
+    const texto = (t, tam, estilo, cor, larg = L, x = M, entre = 0.45) => {
+      doc.setFont("Roboto", estilo); doc.setFontSize(tam); doc.setTextColor(...cor);
+      const ls = doc.splitTextToSize(String(t), larg), h = tam * 0.3528 * (1 + entre);
+      for(const l of ls){ precisa(h); doc.text(l, x, y + h * 0.8); y += h; }
+    };
+    faixa(); y = 16;
+    texto("Consulte o DOE · Diário Oficial do Estado de Roraima", 9, "normal", CINZA);
+    y += 2; texto("Dossiê de atos publicados", 20, "bold", AZUL);
+    y += 2;
+    doc.setFillColor(232, 240, 251); doc.setDrawColor(183, 204, 235);
+    const info = [["Nome", D.f.nome], ["CPF", cpfMascara(D.f.cpf)], ["Tipos de ato", D.tipos], ["Período", D.periodo], ["Atos encontrados", String(D.linhas.length)], ["Gerado em", gerado]];
+    const hBox = info.length * 6 + 6; doc.roundedRect(M, y, L, hBox, 2, 2, "FD");
+    let yy = y + 7;
+    for(const [k, v] of info){ doc.setFont("Roboto", "bold"); doc.setFontSize(9.5); doc.setTextColor(...CINZA); doc.text(k, M + 5, yy);
+      doc.setFont("Roboto", "normal"); doc.setTextColor(...TX); doc.text(doc.splitTextToSize(v, L - 50)[0], M + 42, yy); yy += 6; }
+    y += hBox + 5;
+    texto("Atos do Diário Oficial que contêm o nome e o CPF informados (inteiro ou com máscara). O CPF aparece mascarado neste documento. " +
+      "O resultado depende do acervo indexado: grafias diferentes do nome ou textos lidos por imagem (OCR) podem ficar de fora. Confira sempre a publicação oficial.", 8.5, "italic", CINZA);
+    y += 3;
+    D.linhas.forEach((r, i) => {
+      precisa(26);
+      doc.setDrawColor(224, 227, 231); doc.line(M, y, W - M, y); y += 3;
+      texto(`${i + 1}. ${r.cabecalho || r.tipo}`, 10.5, "bold", AZUL);
+      if(r.ementa) texto(r.ementa, 9.5, "normal", TX);
+      const org = (r.orgao || "").split("|").filter(Boolean).join(", ");
+      texto(`${r.tipo}${r.rotina ? " · " + r.rotina : ""}${org ? " · " + org : ""} — ${r.edicao ? "DOE nº " + r.edicao + ", de " : "DOE de "}${dataBR(r.data)}, pág. ${r.pagina}${r.ocr ? " (texto lido por imagem)" : ""}`, 8.8, "normal", CINZA);
+      if(r.url_original){
+        precisa(5); doc.setFont("Roboto", "normal"); doc.setFontSize(8.8); doc.setTextColor(...AZUL);
+        doc.textWithLink("Abrir no Diário Oficial", M, y + 3.4, {url: `${r.url_original}#page=${r.pagina}`}); y += 5;
+      }
+      if(r.trecho) { y += 1; texto(r.trecho, 8.6, "italic", [60, 64, 67], L - 6, M + 3); }
+      y += 3;
+    });
+    const tot = doc.getNumberOfPages();
+    for(let p = 1; p <= tot; p++){
+      doc.setPage(p); doc.setFont("Roboto", "normal"); doc.setFontSize(7.8); doc.setTextColor(...CINZA);
+      doc.text(`Dossiê · ${D.f.nome} · gerado em ${gerado} · ${location.host || "Consulte o DOE"}`, M, 290);
+      doc.text(`${p}/${tot}`, W - M, 290, {align: "right"});
+    }
+    const nomeArq = "Dossie_DOE_" + semAcento(D.f.nome).replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") + ".pdf";
+    doc.save(nomeArq);
+  }catch(e){ console.error(e); dErro("Não foi possível gerar o PDF agora. Tente de novo."); }
+  finally{ bt.disabled = false; bt.textContent = "Gerar dossiê (PDF)"; }
+}
 
 // ======================= EMENTÁRIO DE NORMAS =======================
 const E_POR_VEZ = 25;
@@ -1044,12 +1283,13 @@ async function iniciarEmentario(){
 
 function mostrarAba(){
   const h = location.hash;
-  const aba = h.startsWith("#ementario") || h.startsWith("#norma-") ? "ementario" : h === "#download" ? "download" : "pesquisa";
+  const aba = h.startsWith("#ementario") || h.startsWith("#norma-") ? "ementario" : h === "#download" ? "download" : h === "#dossie" ? "dossie" : "pesquisa";
   const em = aba === "ementario";
-  for(const a of ["pesquisa", "ementario", "download"]) $("#aba-" + a).hidden = a !== aba;
+  for(const a of ["pesquisa", "ementario", "dossie", "download"]) $("#aba-" + a).hidden = a !== aba;
   document.querySelectorAll(".abas a").forEach(a => a.classList.toggle("ativa", a.dataset.aba === aba));
   document.querySelector(".abas").classList.toggle("em-ementario", em);
   document.querySelector(".abas").classList.toggle("em-download", aba === "download");
+  if(aba === "dossie") iniciarDossie();
   if(em){
     iniciarEmentario().then(() => { eGuardarUrl(); const m = location.hash.match(/^#norma-(\d+)/); if(m) eAbrirNorma(m[1]); });
   }
