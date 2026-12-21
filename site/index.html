@@ -128,7 +128,7 @@
   .btn{border:0;background:#0b4ea2;color:#fff;font:500 14px Roboto,sans-serif;padding:10px 20px;border-radius:6px;cursor:pointer;text-decoration:none}
   .btn.claro{background:#fff;color:#0b4ea2;border:1px solid #b6c8e6}
   .btn:hover{filter:brightness(1.08)}
-  /* dossiê por CPF */
+  /* extrato de publicações por CPF */
   .d-intro{font-size:14.5px;line-height:1.6;margin:0 0 16px;color:var(--texto)}
   .d-tipos{border:1px solid var(--borda);border-radius:10px;padding:12px 16px 14px;margin:14px 0 0}
   .d-tipos legend{font-size:12.5px;padding:0 6px}
@@ -230,7 +230,7 @@
   <nav class="abas" aria-label="Seções">
     <a href="#" data-aba="pesquisa" class="ativa">Pesquisa geral</a>
     <a href="#ementario" data-aba="ementario">Ementário de normas</a>
-    <a href="#dossie" data-aba="dossie">Dossiê por CPF</a>
+    <a href="#extrato" data-aba="extrato">Extrato por CPF</a>
     <a href="#download" data-aba="download">Download</a>
   </nav>
 
@@ -327,7 +327,7 @@
     <button id="e-mais" class="mais" hidden>Carregar mais normas</button>
     <p class="nota">Ementário: leis, decretos regulamentares, tributários e de calamidade, portarias normativas, resoluções, instruções normativas e deliberações publicados no Diário Oficial. Relacionamentos lidos automaticamente da ementa; confira sempre a publicação original.</p>
   </section>
-  <section id="aba-dossie" hidden aria-label="Dossiê por CPF">
+  <section id="aba-extrato" hidden aria-label="Extrato de publicações por CPF">
     <form id="d-form" autocomplete="off" novalidate>
       <p class="d-intro">Reúne em um arquivo os atos do Diário Oficial que citam uma pessoa. Informe o <b>CPF</b> e o <b>nome completo</b>, como aparece no Diário: o ato precisa conter os dois. A busca também encontra o CPF publicado com máscara (***.456.789-**).</p>
       <div class="e-form">
@@ -346,10 +346,10 @@
         <button type="submit" class="btn">Pesquisar</button>
       </div>
     </form>
-    <div id="d-prog" class="progresso" role="progressbar" aria-label="Montando o dossiê" aria-valuemin="0" aria-valuemax="100" hidden><div class="barra"></div></div>
-    <div class="e-status"><h3 id="d-total" aria-live="polite"></h3><span><button type="button" class="btn" id="d-pdf" hidden>Gerar dossiê (PDF)</button></span></div>
+    <div id="d-prog" class="progresso" role="progressbar" aria-label="Montando o extrato" aria-valuemin="0" aria-valuemax="100" hidden><div class="barra"></div></div>
+    <div class="e-status"><h3 id="d-total" aria-live="polite"></h3><span><button type="button" class="btn" id="d-pdf" hidden>Gerar extrato (PDF)</button></span></div>
     <div id="d-lista"></div>
-    <p class="nota">O dossiê mostra só o que foi encontrado no acervo indexado deste site: nomes escritos de outro jeito ou textos lidos por imagem (OCR) podem ficar de fora. Confira sempre no Diário Oficial. Os dados são públicos, mas use o dossiê com responsabilidade e respeite a Lei Geral de Proteção de Dados (Lei nº 13.709/2018).</p>
+    <p class="nota">O extrato mostra só o que foi encontrado no acervo indexado deste site: nomes escritos de outro jeito ou textos lidos por imagem (OCR) podem ficar de fora. Confira sempre no Diário Oficial. Os dados são públicos, mas use o extrato com responsabilidade e respeite a Lei Geral de Proteção de Dados (Lei nº 13.709/2018).</p>
   </section>
   <section id="aba-download" hidden aria-label="Download">
     <section class="baixar" id="baixar" aria-label="Baixar ano completo">
@@ -849,9 +849,9 @@ fetch("atualizacao.json", {cache: "no-store"}).then(r => r.ok ? r.json() : null)
 })();
 
 
-// ======================= DOSSIÊ POR CPF =======================
+// ======================= EXTRATO DE PUBLICAÇÕES POR CPF =======================
 // Atos que contêm o NOME e o CPF da pessoa (inteiro ou com máscara ***.456.789-**), por tipo de ato.
-let DOSSIE = null, dIniciado = false;
+let EXTRATO = null, dIniciado = false;
 const soDigitos = t => String(t || "").replace(/\D/g, "");
 function cpfValido(c){
   if(c.length !== 11 || /^(\d)\1{10}$/.test(c)) return false;
@@ -863,9 +863,9 @@ function cpfValido(c){
   return true;
 }
 const cpfMascara = c => `***.${c.slice(3,6)}.${c.slice(6,9)}-**`;
-// no dossiê nenhum CPF aparece inteiro (nem o da pessoa, nem o de terceiros citados no mesmo ato)
+// no extrato nenhum CPF aparece inteiro (nem o da pessoa, nem o de terceiros citados no mesmo ato)
 const mascararCpfs = t => String(t || "").replace(/\b\d{3}[.\s]?(\d{3})[.\s]?(\d{3})[-.\s]?\d{2}\b/g, "***.$1.$2-**");
-async function iniciarDossie(){
+async function iniciarExtrato(){
   if(dIniciado) return; dIniciado = true;
   if(!ANOS.length) await new Promise(ok => window.addEventListener("acervo-pronto", ok, {once: true}));
   const tx = await fetch("tipos.json").then(r => r.json()).catch(() => ({grupos: []}));
@@ -886,7 +886,7 @@ async function iniciarDossie(){
     $("#d-cpf").value = ""; $("#d-nome").value = ""; $("#d-todos").checked = true;
     document.querySelectorAll(".d-g").forEach(x => x.checked = true);
     if(anos.length){ $("#d-de").value = anos[0]; $("#d-ate").value = anos[anos.length - 1]; }
-    $("#d-lista").innerHTML = ""; $("#d-total").textContent = ""; $("#d-pdf").hidden = true; $("#d-erro").hidden = true; DOSSIE = null;
+    $("#d-lista").innerHTML = ""; $("#d-total").textContent = ""; $("#d-pdf").hidden = true; $("#d-erro").hidden = true; EXTRATO = null;
   });
   $("#d-pdf").addEventListener("click", dGerarPdf);
 }
@@ -943,7 +943,7 @@ async function dPesquisar(ev){
     expr: `${frase(nomeFts)} AND ("${cpf.slice(3,6)} ${cpf.slice(6,9)}" OR "${cpf}")`};
   const a1 = +$("#d-de").value, a2 = +$("#d-ate").value;
   const fila = ANOS.filter(a => a.atos > 0 && a.ano >= Math.min(a1, a2) && a.ano <= Math.max(a1, a2)).map(a => a.ano).sort((a, b) => a - b);
-  const meu = DOSSIE = {f, fila, linhas: [], tipos: todos ? "Todos" : marcados.join(", "), periodo: `${Math.min(a1, a2)} a ${Math.max(a1, a2)}`};
+  const meu = EXTRATO = {f, fila, linhas: [], tipos: todos ? "Todos" : marcados.join(", "), periodo: `${Math.min(a1, a2)} a ${Math.max(a1, a2)}`};
   $("#d-lista").innerHTML = ""; $("#d-pdf").hidden = true;
   const pr = $("#d-prog"), barra = pr.querySelector(".barra");
   pr.hidden = false; pr.classList.remove("some"); barra.style.width = "2%";
@@ -951,7 +951,7 @@ async function dPesquisar(ev){
     $("#d-total").textContent = `Pesquisando ${fila[i]}… ${meu.linhas.length} ato(s) até agora`;
     try { meu.linhas.push(...await dConsultarAno(fila[i], f)); }
     catch(e){ console.error(e); $("#d-lista").insertAdjacentHTML("beforeend", `<div class="erro">Erro ao consultar ${fila[i]}.</div>`); }
-    if(DOSSIE !== meu) return;
+    if(EXTRATO !== meu) return;
     barra.style.width = `${Math.round((i + 1) / fila.length * 100)}%`;
   }
   pr.classList.add("some"); setTimeout(() => { pr.hidden = true; }, 900);
@@ -970,7 +970,7 @@ async function dPesquisar(ev){
   $("#d-pdf").hidden = false;
 }
 
-// ---- PDF do dossiê (jsPDF + Roboto, carregados só quando a pessoa pede o arquivo)
+// ---- PDF do extrato (jsPDF + Roboto, carregados só quando a pessoa pede o arquivo)
 let dPdfLib = null;
 function dCarregar(){
   if(dPdfLib) return dPdfLib;
@@ -985,7 +985,7 @@ function dCarregar(){
   return dPdfLib;
 }
 async function dGerarPdf(){
-  const D = DOSSIE; if(!D || !D.linhas.length) return;
+  const D = EXTRATO; if(!D || !D.linhas.length) return;
   const bt = $("#d-pdf"); bt.disabled = true; bt.textContent = "Gerando…";
   try{
     const fn = await dCarregar();
@@ -1007,7 +1007,7 @@ async function dGerarPdf(){
     };
     faixa(); y = 16;
     texto("Consulte o DOE · Diário Oficial do Estado de Roraima", 9, "normal", CINZA);
-    y += 2; texto("Dossiê de atos publicados", 20, "bold", AZUL);
+    y += 2; texto("Extrato de publicações no DOE", 20, "bold", AZUL);
     y += 2;
     doc.setFillColor(232, 240, 251); doc.setDrawColor(183, 204, 235);
     const info = [["Nome", D.f.nome], ["CPF", cpfMascara(D.f.cpf)], ["Tipos de ato", D.tipos], ["Período", D.periodo], ["Atos encontrados", String(D.linhas.length)], ["Gerado em", gerado]];
@@ -1036,13 +1036,13 @@ async function dGerarPdf(){
     const tot = doc.getNumberOfPages();
     for(let p = 1; p <= tot; p++){
       doc.setPage(p); doc.setFont("Roboto", "normal"); doc.setFontSize(7.8); doc.setTextColor(...CINZA);
-      doc.text(`Dossiê · ${D.f.nome} · gerado em ${gerado} · ${location.host || "Consulte o DOE"}`, M, 290);
+      doc.text(`Extrato de publicações · ${D.f.nome} · gerado em ${gerado} · ${location.host || "Consulte o DOE"}`, M, 290);
       doc.text(`${p}/${tot}`, W - M, 290, {align: "right"});
     }
-    const nomeArq = "Dossie_DOE_" + semAcento(D.f.nome).replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") + ".pdf";
+    const nomeArq = "Extrato_DOE_" + semAcento(D.f.nome).replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") + ".pdf";
     doc.save(nomeArq);
   }catch(e){ console.error(e); dErro("Não foi possível gerar o PDF agora. Tente de novo."); }
-  finally{ bt.disabled = false; bt.textContent = "Gerar dossiê (PDF)"; }
+  finally{ bt.disabled = false; bt.textContent = "Gerar extrato (PDF)"; }
 }
 
 // ======================= EMENTÁRIO DE NORMAS =======================
@@ -1283,13 +1283,13 @@ async function iniciarEmentario(){
 
 function mostrarAba(){
   const h = location.hash;
-  const aba = h.startsWith("#ementario") || h.startsWith("#norma-") ? "ementario" : h === "#download" ? "download" : h === "#dossie" ? "dossie" : "pesquisa";
+  const aba = h.startsWith("#ementario") || h.startsWith("#norma-") ? "ementario" : h === "#download" ? "download" : h === "#extrato" || h === "#dossie" ? "extrato" : "pesquisa";
   const em = aba === "ementario";
-  for(const a of ["pesquisa", "ementario", "dossie", "download"]) $("#aba-" + a).hidden = a !== aba;
+  for(const a of ["pesquisa", "ementario", "extrato", "download"]) $("#aba-" + a).hidden = a !== aba;
   document.querySelectorAll(".abas a").forEach(a => a.classList.toggle("ativa", a.dataset.aba === aba));
   document.querySelector(".abas").classList.toggle("em-ementario", em);
   document.querySelector(".abas").classList.toggle("em-download", aba === "download");
-  if(aba === "dossie") iniciarDossie();
+  if(aba === "extrato") iniciarExtrato();
   if(em){
     iniciarEmentario().then(() => { eGuardarUrl(); const m = location.hash.match(/^#norma-(\d+)/); if(m) eAbrirNorma(m[1]); });
   }
