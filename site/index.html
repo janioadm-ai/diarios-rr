@@ -27,7 +27,10 @@
   :root{--azul:#0b4ea2;--azul-esc:#083a7a;--borda:#dadce0;--texto:#202124;--suave:#5f6368;--fundo:#fff;--chip:#f1f3f4;--mark:#fde68a}
   *{box-sizing:border-box}
   body{margin:0;font-family:Roboto,Arial,sans-serif;color:var(--texto);background:var(--fundo)}
-  header{display:flex;justify-content:flex-end;align-items:center;gap:12px;padding:10px 20px;font-size:13px;color:var(--suave);min-height:40px}
+  header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 20px;font-size:13px;color:var(--suave);min-height:40px}
+  .casa{display:inline-flex;align-items:center;justify-content:center;width:44px;height:44px;border:1.5px solid var(--azul);border-radius:6px;color:var(--azul);background:#fff}
+  .casa:hover{background:#e8f0fb}
+  .casa[hidden]{display:none}
   header a{color:var(--azul);text-decoration:none}
   main{max-width:1040px;margin:0 auto;padding:0 20px 40px;min-height:calc(100vh - 6px);display:flex;flex-direction:column}
   main>*{flex:none}
@@ -57,15 +60,15 @@
   .rodape .obs{margin-bottom:14px}
   .filtros optgroup{font-weight:700;color:#0a2f6b}
   .trecho-ato{background:#f8f9fa;border-left:3px solid #f4c20d;border-radius:4px;padding:8px 12px;margin:6px 0 8px;font-size:13.5px;line-height:1.55;white-space:pre-line}
-  .busca{display:flex;align-items:center;border:1px solid var(--borda);border-radius:28px;padding:6px 6px 6px 18px;box-shadow:0 1px 6px rgba(32,33,36,.12);max-width:660px;margin:0 auto 10px}
+  .busca{display:flex;align-items:center;border:1px solid var(--borda);border-radius:8px;padding:6px 6px 6px 18px;box-shadow:0 1px 6px rgba(32,33,36,.12);max-width:660px;margin:0 auto 10px}
   .avancada{display:block;margin:0 auto 22px;background:none;border:0;color:var(--azul);font:500 14px Roboto,sans-serif;cursor:pointer;padding:4px 8px}
   .avancada:hover{text-decoration:underline}
   .filtros[hidden]{display:none}
   .busca:focus-within{box-shadow:0 1px 8px rgba(26,115,232,.35)}
   .busca svg{flex:none;color:var(--suave)}
   .busca input{flex:1;border:0;outline:0;font:inherit;font-size:16px;padding:10px 12px;background:transparent;min-width:0}
-  .busca button{border:0;background:var(--azul);color:#fff;font:500 15px Roboto,sans-serif;padding:12px 22px;border-radius:22px;cursor:pointer}
-  .busca button:hover{background:var(--azul-esc)}
+  .busca button{border:1.5px solid var(--azul);background:#fff;color:var(--azul);font:700 14.5px Roboto,sans-serif;border-radius:6px;cursor:pointer;text-decoration:none;transition:background .15s;padding:10px 20px;min-height:42px}
+  .busca button:hover{background:#e8f0fb}
   .filtros{display:grid;grid-template-columns:repeat(6,1fr);gap:12px 14px}
   .filtros label{display:flex;flex-direction:column;font-size:12.5px;color:var(--texto);gap:4px}
   .filtros select,.filtros input{font:inherit;font-size:14px;padding:8px 10px;border:1px solid var(--borda);border-radius:6px;background:#fff;color:var(--texto);width:100%}
@@ -95,14 +98,15 @@
   .progresso.some{opacity:0;transition:opacity .5s ease .3s}
   @keyframes andar{to{background-position:176px 0}}
   @media (prefers-reduced-motion:reduce){.progresso.indet .barra{animation:none;opacity:.7}}
-  .mais{display:block;margin:24px auto;border:1px solid var(--borda);background:#fff;color:var(--azul);font:500 14px Roboto,sans-serif;padding:10px 26px;border-radius:20px;cursor:pointer}
+  .mais{display:block;margin:24px auto;border:1.5px solid var(--azul);background:#fff;color:var(--azul);font:700 14.5px Roboto,sans-serif;border-radius:6px;cursor:pointer;text-decoration:none;transition:background .15s;padding:9px 24px;min-height:42px}
+  .mais:hover{background:#e8f0fb}
   .baixar{margin:6px 0 6px;border:1px solid var(--borda);border-radius:12px;padding:16px 18px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;background:#f5f8fc}
   .baixar .tit{display:flex;align-items:center;gap:10px;font-weight:500;font-size:15px;color:#0b4ea2;flex:1 1 260px}
   .baixar .tit small{display:block;font-weight:400;color:var(--suave);font-size:12.5px}
   .baixar select{font:inherit;font-size:14px;padding:9px 10px;border:1px solid var(--borda);border-radius:8px;background:#fff;min-width:120px}
   .baixar .vols{display:flex;flex-wrap:wrap;gap:8px}
-  .baixar a.btn{display:inline-flex;align-items:center;gap:8px;background:#138a3e;color:#fff;text-decoration:none;font-weight:500;font-size:14px;padding:10px 16px;border-radius:22px}
-  .baixar a.btn:hover{background:#0e7a35}
+  .baixar a.btn{display:inline-flex;align-items:center;gap:8px;border:1.5px solid var(--azul);background:#fff;color:var(--azul);font:700 14.5px Roboto,sans-serif;border-radius:6px;cursor:pointer;text-decoration:none;transition:background .15s;padding:9px 16px;min-height:42px}
+  .baixar a.btn:hover{background:#e8f0fb}
   .baixar[hidden]{display:none}
   .baixar .aviso{font-size:13px;color:var(--suave)}
   .mais[hidden]{display:none}
@@ -125,9 +129,10 @@
   .e-form .larga{grid-column:span 2}
   .e-form input,.e-form select{font:inherit;font-size:14px;padding:8px 10px;border:1px solid var(--borda);border-radius:6px;background:#fff;width:100%}
   .e-botoes{display:flex;gap:10px;justify-content:flex-end;align-items:center;margin:12px 0 4px;flex-wrap:wrap}
-  .btn{border:0;background:#0b4ea2;color:#fff;font:500 14px Roboto,sans-serif;padding:10px 20px;border-radius:6px;cursor:pointer;text-decoration:none}
-  .btn.claro{background:#fff;color:#0b4ea2;border:1px solid #b6c8e6}
-  .btn:hover{filter:brightness(1.08)}
+  .btn{display:inline-flex;align-items:center;justify-content:center;border:1.5px solid var(--azul);background:#fff;color:var(--azul);font:700 14.5px Roboto,sans-serif;border-radius:6px;cursor:pointer;text-decoration:none;transition:background .15s;padding:9px 18px;min-height:42px}
+  .btn.claro{background:#fff;color:var(--azul)}
+  .btn:hover{background:#e8f0fb}
+  .btn[disabled]{opacity:.55;cursor:wait}
   /* extrato de publicações por CPF */
   .d-intro{font-size:14.5px;line-height:1.6;margin:0 0 16px;color:var(--texto)}
   .d-tipos{border:1px solid var(--borda);border-radius:10px;padding:12px 16px 14px;margin:14px 0 0}
@@ -216,7 +221,8 @@
 </head>
 <body>
 <div class="faixa"></div>
-<header><span id="usuario"></span></header>
+<header><a class="casa" id="casa" href="https://www.marcioazevedo.com.br/" target="_top" title="Início do portal" aria-label="Início do portal" hidden><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></a><span></span><span id="usuario"></span></header>
+<script>try{if(window.top===window.self)document.getElementById("casa").hidden=false}catch(e){}</script>
 <main>
   <div class="marca">
     <h1 class="logo"><span class="dig">Consulte o</span><span class="doe">DOE</span></h1>
@@ -230,7 +236,7 @@
   <nav class="abas" aria-label="Seções">
     <a href="#" data-aba="pesquisa" class="ativa">Pesquisa geral</a>
     <a href="#ementario" data-aba="ementario">Ementário de normas</a>
-    <a href="#extrato" data-aba="extrato">Extrato por CPF</a>
+    <a href="#extrato" data-aba="extrato">Extrato por CPF, CNPJ ou nome</a>
     <a href="#download" data-aba="download">Download</a>
   </nav>
 
@@ -327,12 +333,12 @@
     <button id="e-mais" class="mais" hidden>Carregar mais normas</button>
     <p class="nota">Ementário: leis, decretos regulamentares, tributários e de calamidade, portarias normativas, resoluções, instruções normativas e deliberações publicados no Diário Oficial. Relacionamentos lidos automaticamente da ementa; confira sempre a publicação original.</p>
   </section>
-  <section id="aba-extrato" hidden aria-label="Extrato de publicações por CPF">
+  <section id="aba-extrato" hidden aria-label="Extrato de publicações por CPF, CNPJ ou nome">
     <form id="d-form" autocomplete="off" novalidate>
-      <p class="d-intro">Reúne em um arquivo os atos do Diário Oficial que citam uma pessoa. Informe o <b>CPF</b> e o <b>nome completo</b>, como aparece no Diário: o ato precisa conter os dois. A busca também encontra o CPF publicado com máscara (***.456.789-**).</p>
+      <p class="d-intro">Reúne em um arquivo os atos do Diário Oficial que citam uma pessoa ou uma empresa. Preencha <b>um ou os dois</b> campos: <b>CPF ou CNPJ</b> e <b>nome completo</b>, como aparece no Diário. Com os dois preenchidos, o ato precisa conter ambos; nesse caso a busca também encontra o CPF publicado com máscara (***.456.789-**).</p>
       <div class="e-form">
-        <label>CPF<input id="d-cpf" inputmode="numeric" placeholder="000.000.000-00" maxlength="14"></label>
-        <label class="larga">Nome completo<input id="d-nome" placeholder="ex.: Maria da Silva Souza" maxlength="120"></label>
+        <label>CPF ou CNPJ<input id="d-cpf" inputmode="numeric" placeholder="CPF ou CNPJ, só números" maxlength="18"></label>
+        <label class="larga">Nome completo<input id="d-nome" placeholder="ex.: Maria da Silva Souza ou nome da empresa" maxlength="120"></label>
         <label>Período<span class="par"><select id="d-de" aria-label="Ano inicial"></select><select id="d-ate" aria-label="Ano final"></select></span></label>
       </div>
       <fieldset class="d-tipos">
@@ -349,7 +355,7 @@
     <div id="d-prog" class="progresso" role="progressbar" aria-label="Montando o extrato" aria-valuemin="0" aria-valuemax="100" hidden><div class="barra"></div></div>
     <div class="e-status"><h3 id="d-total" aria-live="polite"></h3><span><button type="button" class="btn" id="d-pdf" hidden>Gerar extrato (PDF)</button></span></div>
     <div id="d-lista"></div>
-    <p class="nota">O extrato mostra só o que foi encontrado no acervo indexado deste site: nomes escritos de outro jeito ou textos lidos por imagem (OCR) podem ficar de fora. Confira sempre no Diário Oficial. Os dados são públicos, mas use o extrato com responsabilidade e respeite a Lei Geral de Proteção de Dados (Lei nº 13.709/2018).</p>
+    <p class="nota"><b>Todas as informações deste extrato são públicas:</b> foram publicadas no Diário Oficial do Estado de Roraima, editado pela Imprensa Oficial do Estado, e aparecem aqui como constam na publicação. O extrato mostra só o que foi encontrado no acervo indexado deste site: nomes escritos de outro jeito ou textos lidos por imagem (OCR) podem ficar de fora. Confira sempre no Diário Oficial.</p>
   </section>
   <section id="aba-download" hidden aria-label="Download">
     <section class="baixar" id="baixar" aria-label="Baixar ano completo">
@@ -849,8 +855,9 @@ fetch("atualizacao.json", {cache: "no-store"}).then(r => r.ok ? r.json() : null)
 })();
 
 
-// ======================= EXTRATO DE PUBLICAÇÕES POR CPF =======================
-// Atos que contêm o NOME e o CPF da pessoa (inteiro ou com máscara ***.456.789-**), por tipo de ato.
+// ======================= EXTRATO DE PUBLICAÇÕES POR CPF, CNPJ OU NOME =======================
+// Atos que contêm o CPF/CNPJ, o nome completo, ou os dois (com os dois, vale também o CPF mascarado ***.456.789-**).
+// Tudo o que aparece aqui foi publicado no Diário Oficial; os documentos são mostrados como publicados.
 let EXTRATO = null, dIniciado = false;
 const soDigitos = t => String(t || "").replace(/\D/g, "");
 function cpfValido(c){
@@ -862,9 +869,24 @@ function cpfValido(c){
   }
   return true;
 }
-const cpfMascara = c => `***.${c.slice(3,6)}.${c.slice(6,9)}-**`;
-// no extrato nenhum CPF aparece inteiro (nem o da pessoa, nem o de terceiros citados no mesmo ato)
-const mascararCpfs = t => String(t || "").replace(/\b\d{3}[.\s]?(\d{3})[.\s]?(\d{3})[-.\s]?\d{2}\b/g, "***.$1.$2-**");
+function cnpjValido(c){
+  if(c.length !== 14 || /^(\d)\1{13}$/.test(c)) return false;
+  const dv = n => { const p = n === 12 ? [5,4,3,2,9,8,7,6,5,4,3,2] : [6,5,4,3,2,9,8,7,6,5,4,3,2]; let s = 0; for(let i = 0; i < n; i++) s += +c[i] * p[i]; const r = s % 11; return r < 2 ? 0 : 11 - r; };
+  return dv(12) === +c[12] && dv(13) === +c[13];
+}
+const fmtDoc = d => d.length === 11 ? d.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/, "$1.$2.$3-$4") : d.length === 14 ? d.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, "$1.$2.$3/$4-$5") : d;
+const tipoDoc = d => d.length === 11 ? "CPF" : d.length === 14 ? "CNPJ" : "";
+// expressão FTS do documento: inteiro (com ou sem pontuação); CPF mascarado só quando o nome também é informado
+function docExpr(d, comNome){
+  if(d.length === 11) return comNome ? `("${d.slice(3,6)} ${d.slice(6,9)}" OR "${d}")` : `("${d.slice(0,3)} ${d.slice(3,6)} ${d.slice(6,9)} ${d.slice(9)}" OR "${d}")`;
+  return `("${d.slice(0,2)} ${d.slice(2,5)} ${d.slice(5,8)} ${d.slice(8,12)} ${d.slice(12)}" OR "${d}")`;
+}
+function docRegex(d, comNome){
+  if(d.length === 11) return comNome
+    ? new RegExp(`(?:\\d{3}|\\*{3})[.\\s]?${d.slice(3,6)}[.\\s]?${d.slice(6,9)}[-.\\s]?(?:\\d{2}|\\*{2})`)
+    : new RegExp(`${d.slice(0,3)}[.\\s]?${d.slice(3,6)}[.\\s]?${d.slice(6,9)}[-.\\s]?${d.slice(9)}`);
+  return new RegExp(`${d.slice(0,2)}[.\\s]?${d.slice(2,5)}[.\\s]?${d.slice(5,8)}[/.\\s]?${d.slice(8,12)}[-.\\s]?${d.slice(12)}`);
+}
 async function iniciarExtrato(){
   if(dIniciado) return; dIniciado = true;
   if(!ANOS.length) await new Promise(ok => window.addEventListener("acervo-pronto", ok, {once: true}));
@@ -877,10 +899,7 @@ async function iniciarExtrato(){
   $("#d-de").innerHTML = anos.map(a => `<option>${a}</option>`).join("");
   $("#d-ate").innerHTML = anos.map(a => `<option>${a}</option>`).join("");
   if(anos.length){ $("#d-de").value = anos[0]; $("#d-ate").value = anos[anos.length - 1]; }
-  $("#d-cpf").addEventListener("input", e => {
-    const d = soDigitos(e.target.value).slice(0, 11);
-    e.target.value = d.replace(/^(\d{3})(\d)/, "$1.$2").replace(/^(\d{3})\.(\d{3})(\d)/, "$1.$2.$3").replace(/\.(\d{3})(\d{1,2})$/, ".$1-$2");
-  });
+  $("#d-cpf").addEventListener("blur", e => { const d = soDigitos(e.target.value); if(d.length === 11 || d.length === 14) e.target.value = fmtDoc(d); });
   $("#d-form").addEventListener("submit", dPesquisar);
   $("#d-limpar").addEventListener("click", () => {
     $("#d-cpf").value = ""; $("#d-nome").value = ""; $("#d-todos").checked = true;
@@ -892,18 +911,17 @@ async function iniciarExtrato(){
 }
 
 function dErro(msg){ $("#d-erro").textContent = msg; $("#d-erro").hidden = !msg; }
-// trecho da página em volta do CPF (ou do nome), com destaque
-function dTrecho(texto, cpf, nome){
+// trecho da página em volta do CPF/CNPJ (ou do nome), com destaque
+function dTrecho(texto, f){
   if(!texto) return "";
   const t = texto.replace(/\s+/g, " ");
-  const rxCpf = new RegExp(`(?:\\d{3}|\\*{3})[.\\s]?${cpf.slice(3,6)}[.\\s]?${cpf.slice(6,9)}[-.\\s]?(?:\\d{2}|\\*{2})`);
-  const rxNome = regexTermos(`"${nome}"`, "exata");
-  let m = rxCpf.exec(t), i = m ? m.index : -1;
+  let i = -1;
+  if(f.doc){ const m = docRegex(f.doc, !!f.nome).exec(t); i = m ? m.index : -1; }
+  const rxNome = f.nome ? regexTermos(`"${f.nome}"`, "exata") : null;
   if(i < 0 && rxNome){ rxNome.lastIndex = 0; const mn = rxNome.exec(t); i = mn ? mn.index : -1; }
   if(i < 0) return "";
   const a = Math.max(0, i - 260), b = Math.min(t.length, i + 260);
-  let tr = (a > 0 ? "… " : "") + t.slice(a, b) + (b < t.length ? " …" : "");
-  return mascararCpfs(tr);
+  return (a > 0 ? "… " : "") + t.slice(a, b) + (b < t.length ? " …" : "");
 }
 async function dConsultarAno(ano, f){
   const db = (await banco(ano)).db;
@@ -923,24 +941,27 @@ async function dConsultarAno(ano, f){
     (await db.query(`SELECT id, texto FROM conteudo WHERE id IN (${lote.map(Number).join(",")})`, [])).forEach(r => txt.set(r.id, r.texto));
   }
   linhas.forEach(r => {
-    r.trecho = dTrecho(txt.get(r.meta_id), f.cpf, f.nome) || dTrecho(txt.get(r.meta_id + 1), f.cpf, f.nome);
-    r.ano = ano; r.cabecalho = mascararCpfs(r.cabecalho); r.ementa = mascararCpfs(r.ementa);
+    r.trecho = dTrecho(txt.get(r.meta_id), f) || dTrecho(txt.get(r.meta_id + 1), f);
+    r.ano = ano;
   });
   return linhas;
 }
 async function dPesquisar(ev){
   ev && ev.preventDefault();
   dErro("");
-  const cpf = soDigitos($("#d-cpf").value), nome = $("#d-nome").value.trim().replace(/\s+/g, " ");
-  if(!cpfValido(cpf)) return dErro("Informe um CPF válido, com os 11 números.");
-  const palavras = nome.split(" ").filter(w => !PARADAS.has(semAcento(w)));
-  if(palavras.length < 2) return dErro("Informe o nome completo (nome e sobrenome).");
+  const doc = soDigitos($("#d-cpf").value), nome = $("#d-nome").value.trim().replace(/\s+/g, " ").replace(/"/g, "");
+  if(!doc && !nome) return dErro("Preencha o CPF ou CNPJ, o nome completo, ou os dois.");
+  if(doc && !(doc.length === 11 ? cpfValido(doc) : doc.length === 14 ? cnpjValido(doc) : false))
+    return dErro("O número informado não é um CPF (11 números) nem um CNPJ (14 números) válido.");
+  if(nome && nome.split(" ").filter(w => !PARADAS.has(semAcento(w))).length < 2) return dErro("Informe o nome completo (pelo menos duas palavras).");
   const marcados = [...document.querySelectorAll(".d-g:checked")].map(x => x.value);
   if(!marcados.length) return dErro("Escolha ao menos um tipo de ato.");
   const todos = marcados.length === document.querySelectorAll(".d-g").length;
-  const nomeFts = nome.replace(/"/g, "");
-  const f = {cpf, nome, grupos: todos ? null : marcados,
-    expr: `${frase(nomeFts)} AND ("${cpf.slice(3,6)} ${cpf.slice(6,9)}" OR "${cpf}")`};
+  const partes = [];
+  if(nome) partes.push(frase(nome));
+  if(doc) partes.push(docExpr(doc, !!nome));
+  const f = {doc, nome, grupos: todos ? null : marcados, expr: partes.join(" AND "),
+    rotulo: [nome, doc ? tipoDoc(doc) + " " + fmtDoc(doc) : ""].filter(Boolean).join(" · ")};
   const a1 = +$("#d-de").value, a2 = +$("#d-ate").value;
   const fila = ANOS.filter(a => a.atos > 0 && a.ano >= Math.min(a1, a2) && a.ano <= Math.max(a1, a2)).map(a => a.ano).sort((a, b) => a - b);
   const meu = EXTRATO = {f, fila, linhas: [], tipos: todos ? "Todos" : marcados.join(", "), periodo: `${Math.min(a1, a2)} a ${Math.max(a1, a2)}`};
@@ -956,9 +977,9 @@ async function dPesquisar(ev){
   }
   pr.classList.add("some"); setTimeout(() => { pr.hidden = true; }, 900);
   const n = meu.linhas.length;
-  $("#d-total").textContent = n ? `${n} ato(s) encontrado(s) para ${nome} · CPF ${cpfMascara(cpf)}` : "";
-  if(!n){ $("#d-lista").innerHTML = `<div class="vazio">Nenhum ato com esse nome e esse CPF no período. Confira a grafia do nome como aparece no Diário Oficial.</div>`; return; }
-  const rx = regexTermos(`"${nome}"`, "exata");
+  $("#d-total").textContent = n ? `${n} ato(s) encontrado(s) para ${f.rotulo}` : "";
+  if(!n){ $("#d-lista").innerHTML = `<div class="vazio">Nenhum ato encontrado no período com ${nome && doc ? "esse nome e esse documento" : nome ? "esse nome" : "esse documento"}. Confira os números e a grafia do nome como aparece no Diário Oficial.</div>`; return; }
+  const rx = nome ? regexTermos(`"${nome}"`, "exata") : null;
   $("#d-lista").innerHTML = meu.linhas.map((r, i) => `<div class="d-item">
     <div class="tit">${i + 1}. ${esc(r.cabecalho || r.tipo)}</div>
     ${r.ementa ? `<div class="em">${esc(r.ementa)}</div>` : ""}
@@ -1010,13 +1031,14 @@ async function dGerarPdf(){
     y += 2; texto("Extrato de publicações no DOE", 20, "bold", AZUL);
     y += 2;
     doc.setFillColor(232, 240, 251); doc.setDrawColor(183, 204, 235);
-    const info = [["Nome", D.f.nome], ["CPF", cpfMascara(D.f.cpf)], ["Tipos de ato", D.tipos], ["Período", D.periodo], ["Atos encontrados", String(D.linhas.length)], ["Gerado em", gerado]];
+    const info = [...(D.f.nome ? [["Nome", D.f.nome]] : []), ...(D.f.doc ? [[tipoDoc(D.f.doc), fmtDoc(D.f.doc)]] : []), ["Tipos de ato", D.tipos], ["Período", D.periodo], ["Atos encontrados", String(D.linhas.length)], ["Gerado em", gerado]];
     const hBox = info.length * 6 + 6; doc.roundedRect(M, y, L, hBox, 2, 2, "FD");
     let yy = y + 7;
     for(const [k, v] of info){ doc.setFont("Roboto", "bold"); doc.setFontSize(9.5); doc.setTextColor(...CINZA); doc.text(k, M + 5, yy);
       doc.setFont("Roboto", "normal"); doc.setTextColor(...TX); doc.text(doc.splitTextToSize(v, L - 50)[0], M + 42, yy); yy += 6; }
     y += hBox + 5;
-    texto("Atos do Diário Oficial que contêm o nome e o CPF informados (inteiro ou com máscara). O CPF aparece mascarado neste documento. " +
+    texto("Atos do Diário Oficial que contêm " + (D.f.nome && D.f.doc ? "o nome e o documento informados" : D.f.nome ? "o nome informado" : "o documento informado") + ". " +
+      "Todas as informações são públicas: foram publicadas no Diário Oficial do Estado de Roraima, editado pela Imprensa Oficial do Estado, e aparecem aqui como constam na publicação. " +
       "O resultado depende do acervo indexado: grafias diferentes do nome ou textos lidos por imagem (OCR) podem ficar de fora. Confira sempre a publicação oficial.", 8.5, "italic", CINZA);
     y += 3;
     D.linhas.forEach((r, i) => {
@@ -1036,10 +1058,10 @@ async function dGerarPdf(){
     const tot = doc.getNumberOfPages();
     for(let p = 1; p <= tot; p++){
       doc.setPage(p); doc.setFont("Roboto", "normal"); doc.setFontSize(7.8); doc.setTextColor(...CINZA);
-      doc.text(`Extrato de publicações · ${D.f.nome} · gerado em ${gerado} · ${location.host || "Consulte o DOE"}`, M, 290);
+      doc.text(`Extrato de publicações · ${D.f.rotulo} · gerado em ${gerado} · ${location.host || "Consulte o DOE"}`, M, 290);
       doc.text(`${p}/${tot}`, W - M, 290, {align: "right"});
     }
-    const nomeArq = "Extrato_DOE_" + semAcento(D.f.nome).replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") + ".pdf";
+    const nomeArq = "Extrato_DOE_" + semAcento(D.f.nome || D.f.doc).replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") + ".pdf";
     doc.save(nomeArq);
   }catch(e){ console.error(e); dErro("Não foi possível gerar o PDF agora. Tente de novo."); }
   finally{ bt.disabled = false; bt.textContent = "Gerar extrato (PDF)"; }
