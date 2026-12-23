@@ -756,9 +756,39 @@ async function continuar(){
       ` <span class="modo">· rotinas de pessoal ocultas — <button type="button" id="incluirRot">incluir rotinas</button></span>`);
     $("#incluirRot").onclick = () => { $("#natureza").value = "todos"; pesquisar(); };
   }
-  if(!s.total) $("#resultados").innerHTML = `<div class="vazio">Nada encontrado. Tente outras palavras, "Qualquer palavra" ou um período maior.</div>`;
+  if(!s.total){
+    $("#resultados").innerHTML = `<div class="vazio">Nada encontrado. Tente outras palavras, "Qualquer palavra" ou um período maior.</div>`;
+    if(acabou) sugerirNaPesquisa(s);
+  }
   $("#mais").hidden = acabou;
   s.buscando = false; progresso.atualizar(s);
+}
+
+
+// Pesquisa geral sem resultado: se o texto parece um nome (2 a 8 palavras, sem números nem operadores),
+// procura no Diário nomes parecidos (erro de digitação) e oferece trocar e pesquisar de novo.
+async function sugerirNaPesquisa(s){
+  const bruto = $("#q").value.trim();
+  const aspas = /^".*"$/.test(bruto);
+  const nome = bruto.replace(/"/g, "").replace(/\s+/g, " ").trim();
+  const pal = nome.split(" ");
+  if(pal.length < 2 || pal.length > 8 || /[0-9*()|:+-]/.test(nome) || /\b(OR|AND|NOT|NEAR)\b/.test(nome)) return;
+  const fila = [...s.fila];
+  const sug = await dSugerir(nome, fila, () => estado === s, t => { $("#resumo").innerHTML = `<span>${esc(t)}</span>`; });
+  if(estado !== s) return;
+  $("#resumo").innerHTML = "";
+  if(!sug.length) return;
+  $("#resultados").innerHTML = `<div class="d-sug"><p><b>Nada encontrado para “${esc(nome)}”.</b> Nomes parecidos que aparecem no Diário Oficial:</p>
+    <div class="d-sug-lista">${sug.map((x, i) => `<button type="button" class="d-sug-b" data-i="${i}" aria-pressed="false">${esc(x.nome)}<small>${Math.round(x.s * 100)}% parecido · ${x.n} ${x.n === 1 ? "menção" : "menções"}</small></button>`).join("")}</div>
+    <p class="hint">Clique em um nome para colocá-lo na busca e depois em <b>Pesquisar</b>.</p>
+    <button type="button" class="btn" id="sug-pesq" disabled>Pesquisar com o nome escolhido</button></div>`;
+  const box = $("#resultados");
+  box.querySelectorAll(".d-sug-b").forEach(b => b.addEventListener("click", () => {
+    box.querySelectorAll(".d-sug-b").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    $("#q").value = aspas ? `"${sug[+b.dataset.i].nome}"` : sug[+b.dataset.i].nome;
+    $("#sug-pesq").disabled = false;
+  }));
+  $("#sug-pesq").addEventListener("click", () => pesquisar());
 }
 
 function pesquisar(ev){
@@ -1019,7 +1049,7 @@ async function dContaNome(nome, fila){
   }
   return n;
 }
-async function dSugerir(nome, fila, meu){
+async function dSugerir(nome, fila, vivo, andamento){
   const alvo = normNome(nome), nPal = alvo.split(" ").length;
   const pal = [...new Set(alvo.split(" ").filter(w => w.length > 2 && !PARADAS.has(w)))];
   if(!pal.length) return [];
@@ -1029,8 +1059,8 @@ async function dSugerir(nome, fila, meu){
   const cand = new Map(), anos = [...fila].sort((a, b) => b - a);
   for(const expr of exprs){
     for(const ano of anos){
-      if(EXTRATO !== meu) return [];
-      $("#d-total").textContent = `Procurando nomes parecidos em ${ano}…`;
+      if(!vivo()) return [];
+      andamento(`Procurando nomes parecidos em ${ano}…`);
       let rows = [];
       try { rows = await (await banco(ano)).db.query(`SELECT snippet(busca, 0, '', '', ' ', 24) AS t FROM busca WHERE busca MATCH ? LIMIT 120`, [expr]); } catch(e){ continue; }
       for(const r of rows){
@@ -1062,7 +1092,7 @@ async function dSemResultado(f, fila, meu){
     if(existe){ $("#d-total").textContent = "";
       $("#d-lista").innerHTML = `<div class="vazio">${msg} O nome <b>${esc(f.nome)}</b> aparece no Diário, mas não junto com esse ${tipoDoc(f.doc)}. Confira os números do ${tipoDoc(f.doc)}.</div>`; return; }
   }
-  const sug = f.nome ? await dSugerir(f.nome, fila, meu) : [];
+  const sug = f.nome ? await dSugerir(f.nome, fila, () => EXTRATO === meu, t => { $("#d-total").textContent = t; }) : [];
   if(EXTRATO !== meu) return;
   $("#d-total").textContent = "";
   if(!sug.length){
