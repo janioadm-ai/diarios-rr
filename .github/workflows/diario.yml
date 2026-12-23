@@ -1,11 +1,18 @@
-# Roda sozinho todo dia às 6h17 (horário de Boa Vista): pega os diários novos e atualiza o site.
+# Roda sozinho a cada 2 horas, das 6h17 às 20h17 (horário de Boa Vista): pega os diários novos e atualiza o site.
 name: Atualização diária
 
 on:
-  schedule:  # o GitHub às vezes atrasa ou pula horários: 3 tentativas por dia (sem edição nova, nada muda)
+  # O GitHub às vezes atrasa ou pula horários agendados (em 23/12/2026 pulou os das 6h17 e 9h47), e a Imprensa Oficial
+  # às vezes publica a edição horas ou dias depois da data dela. Por isso, 8 tentativas por dia. Sem edição nova, nada muda.
+  schedule:
     - cron: "17 10 * * *"   # 06:17 em Roraima
-    - cron: "47 13 * * *"   # 09:47
+    - cron: "17 12 * * *"   # 08:17
+    - cron: "17 14 * * *"   # 10:17
+    - cron: "17 16 * * *"   # 12:17
+    - cron: "17 18 * * *"   # 14:17
     - cron: "17 20 * * *"   # 16:17
+    - cron: "17 22 * * *"   # 18:17
+    - cron: "17 0 * * *"    # 20:17
   workflow_dispatch:
 
 permissions:
