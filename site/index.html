@@ -785,16 +785,20 @@ function preencher(id, obj){
 // "Atualizado até o DOE nº X, de DD/MM/AAAA (há N dias)". Só afirma o que sabe: a última edição indexada.
 // O robô publica quando há edição nova, então não existe "conferido em"; passando de 10 dias, o aviso fica âmbar
 // (recesso e feriados são comuns, por isso o texto manda conferir na Imprensa Oficial, sem dizer que há erro).
+let ULTIMO_STATUS = null;
 function mostrarStatus(a){
   const el = $("#status-acervo");
   if(!el || !a || !a.fim) return;
+  ULTIMO_STATUS = a;
   const [y, m, d] = a.fim.split("-").map(Number);
   const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
   const dias = Math.max(0, Math.round((hoje - new Date(y, m - 1, d)) / 864e5));
   const quando = dias === 0 ? "hoje" : dias === 1 ? "ontem" : `há ${dias} dias`;
-  const velho = dias > 10;
-  el.textContent = `Atualizado até ${a.ultima_edicao ? "o DOE nº " + a.ultima_edicao + ", de " : "a edição de "}${dataBR(a.fim)} (${quando})`
-    + (velho ? ". Pode haver edições mais recentes: confira na Imprensa Oficial." : "");
+  const atrasado = !!(OFICIAL && OFICIAL > a.fim);
+  const velho = dias > 10 || atrasado;
+  el.textContent = `Pesquisável até ${a.ultima_edicao ? "o DOE nº " + a.ultima_edicao + ", de " : "a edição de "}${dataBR(a.fim)} (${quando})`
+    + (atrasado ? `. A edição de ${dataBR(OFICIAL)} já está no site da Imprensa Oficial e entra aqui na próxima verificação.`
+       : dias > 10 ? ". Pode haver edições mais recentes: confira na Imprensa Oficial." : "");
   el.classList.toggle("velho", velho);
   el.hidden = false;
 }
@@ -810,13 +814,18 @@ function mostrarStatus(a){
   box.querySelectorAll(".ex").forEach(b => b.addEventListener("click", () => { $("#q").value = b.dataset.q; abrir(false); pesquisar(); }));
 })();
 
-// "Última atualização: 10/12/2026 às 19h29": hora em que o robô publicou o site pela última vez
+// Três datas no topo: última verificação do robô, última edição no site da Imprensa Oficial e (em mostrarStatus)
+// a última edição já pesquisável aqui. Se o site oficial tiver edição mais nova, avisa que ela entra na próxima verificação.
+let OFICIAL = null;
 fetch("atualizacao.json", {cache: "no-store"}).then(r => r.ok ? r.json() : null).then(j => {
   const m = j && /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(j.em || "");
   if(!m) return;
+  OFICIAL = j.oficial || null;
   const el = $("#ultima-atualizacao");
-  el.textContent = `Última atualização: ${m[3]}/${m[2]}/${m[1]} às ${+m[4]}h${m[5] === "00" ? "" : m[5]}`;
+  el.textContent = `Última verificação: ${m[3]}/${m[2]}/${m[1]} às ${+m[4]}h${m[5] === "00" ? "" : m[5]}`
+    + (OFICIAL ? ` · Última edição no site da Imprensa Oficial: ${dataBR(OFICIAL)}` : "");
   el.hidden = false;
+  if(ULTIMO_STATUS) mostrarStatus(ULTIMO_STATUS);
 }).catch(() => {});
 
 (async function iniciar(){
