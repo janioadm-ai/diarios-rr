@@ -105,7 +105,8 @@ def adivinhar_pdfs_do_mes(sessao, ano, mes, desde=None):
 
 
 def nome_valido(url):
-    return bool(RX_NOME_EDICAO.match(url.rsplit("/", 1)[-1]))
+    """Só edições hospedadas no próprio portal oficial, na pasta de edições, com nome no padrão."""
+    return url.startswith(f"{BASE_URL}/_edicoes/") and bool(RX_NOME_EDICAO.match(url.rsplit("/", 1)[-1]))
 
 
 def data_do_link(url, ano, mes):
