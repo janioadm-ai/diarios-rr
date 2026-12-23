@@ -1,0 +1,51 @@
+# Aplica as correções pontuais de scripts/corrigir_acervo.py (conferência de 23/12/2026) e republica.
+# Rodar UMA vez: Actions > Corrigir acervo > Run workflow. Rodar de novo não muda nada.
+name: Corrigir acervo
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  corrigir:
+    runs-on: ubuntu-latest
+    strategy:
+      max-parallel: 1
+      matrix:
+        ano: ["2024", "2025"]
+    concurrency:
+      group: ano-${{ matrix.ano }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ANO: ${{ matrix.ano }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Baixar banco e manifesto do ano
+        run: |
+          mkdir -p trabalho/$ANO
+          gh release download acervo-$ANO -p "doe-$ANO.sqlite" -p "manifesto-$ANO.json" -D trabalho/$ANO
+      - name: Corrigir
+        run: python scripts/corrigir_acervo.py $ANO --enviar
+
+  consolidar:
+    needs: corrigir
+    strategy:
+      max-parallel: 1
+      matrix:
+        ano: ["2024", "2025"]
+    uses: ./.github/workflows/consolidar.yml
+    with:
+      ano: ${{ matrix.ano }}
+
+  publicar:
+    needs: corrigir
+    uses: ./.github/workflows/_publicar.yml
+    secrets: inherit
