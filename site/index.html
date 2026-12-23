@@ -140,6 +140,17 @@
   .d-tipos label{display:inline-flex;align-items:center;gap:6px;font-size:14px;margin:6px 18px 0 0;cursor:pointer}
   .d-tipos .d-todos{display:flex;margin:2px 0 6px}
   .d-erro{color:#b3261e;font-size:14px;margin:10px 0 0}
+  .d-modo{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 8px}
+  .d-modo label{display:inline-flex;align-items:center;gap:8px;border:1.5px solid var(--borda);border-radius:6px;padding:8px 16px;min-height:42px;font-size:14.5px;cursor:pointer;background:#fff}
+  .d-modo label:has(input:checked){border-color:var(--azul);color:var(--azul);font-weight:700;background:#e8f0fb}
+  .d-regra{font-size:13.5px;color:var(--suave);margin:0 0 14px;line-height:1.55}
+  .d-sug{border:1px solid var(--borda);border-radius:10px;padding:14px 16px;margin:8px 0 14px;background:#fff}
+  .d-sug p{margin:0 0 10px;font-size:14.5px;line-height:1.55}
+  .d-sug-lista{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px}
+  .d-sug-b{display:inline-flex;flex-direction:column;align-items:flex-start;text-align:left;border:1.5px solid var(--borda);border-radius:6px;background:#fff;padding:8px 14px;cursor:pointer;font:500 14px Roboto,sans-serif;color:var(--texto)}
+  .d-sug-b small{font-weight:400;font-size:12px;color:var(--suave);margin-top:2px}
+  .d-sug-b:hover{border-color:var(--azul)}
+  .d-sug-b[aria-pressed="true"]{border-color:var(--azul);background:#e8f0fb;color:var(--azul);font-weight:700}
   .d-item{border-top:1px solid #e0e3e7;padding:14px 4px}
   .d-item .tit{font-weight:700;color:#0b4ea2;font-size:15px}
   .d-item .em{font-size:14.5px;line-height:1.55;margin:4px 0}
@@ -335,10 +346,15 @@
   </section>
   <section id="aba-extrato" hidden aria-label="Extrato de publicações por CPF, CNPJ ou nome">
     <form id="d-form" autocomplete="off" novalidate>
-      <p class="d-intro">Reúne em um arquivo os atos do Diário Oficial que citam uma pessoa ou uma empresa. Preencha <b>um ou os dois</b> campos: <b>CPF ou CNPJ</b> e <b>nome completo</b>, como aparece no Diário. Com os dois preenchidos, o ato precisa conter ambos; nesse caso a busca também encontra o CPF publicado com máscara (***.456.789-**).</p>
+      <p class="d-intro">Reúne em um arquivo os atos do Diário Oficial que citam uma pessoa ou uma empresa.</p>
+      <div class="d-modo" role="radiogroup" aria-label="Quem você procura">
+        <label><input type="radio" name="d-tipo" value="pf" checked> Pessoa física</label>
+        <label><input type="radio" name="d-tipo" value="pj"> Empresa ou entidade</label>
+      </div>
+      <p class="d-regra" id="d-regra"></p>
       <div class="e-form">
-        <label>CPF ou CNPJ<input id="d-cpf" inputmode="numeric" placeholder="CPF ou CNPJ, só números" maxlength="18"></label>
-        <label class="larga">Nome completo<input id="d-nome" placeholder="ex.: Maria da Silva Souza ou nome da empresa" maxlength="120"></label>
+        <label><span id="d-lab-doc">CPF</span><input id="d-cpf" inputmode="numeric" placeholder="só números" maxlength="18"></label>
+        <label class="larga"><span id="d-lab-nome">Nome completo</span><input id="d-nome" placeholder="ex.: Maria da Silva Souza" maxlength="120"></label>
         <label>Período<span class="par"><select id="d-de" aria-label="Ano inicial"></select><select id="d-ate" aria-label="Ano final"></select></span></label>
       </div>
       <fieldset class="d-tipos">
@@ -354,6 +370,7 @@
     </form>
     <div id="d-prog" class="progresso" role="progressbar" aria-label="Montando o extrato" aria-valuemin="0" aria-valuemax="100" hidden><div class="barra"></div></div>
     <div class="e-status"><h3 id="d-total" aria-live="polite"></h3><span><button type="button" class="btn" id="d-pdf" hidden>Gerar extrato (PDF)</button></span></div>
+    <div id="d-sug" class="d-sug" hidden></div>
     <div id="d-lista"></div>
     <p class="nota"><b>Todas as informações deste extrato são públicas:</b> foram publicadas no Diário Oficial do Estado de Roraima, editado pela Imprensa Oficial do Estado, e aparecem aqui como constam na publicação. O extrato mostra só o que foi encontrado no acervo indexado deste site: nomes escritos de outro jeito ou textos lidos por imagem (OCR) podem ficar de fora. Confira sempre no Diário Oficial.</p>
   </section>
@@ -908,10 +925,18 @@ async function iniciarExtrato(){
   $("#d-de").innerHTML = anos.map(a => `<option>${a}</option>`).join("");
   $("#d-ate").innerHTML = anos.map(a => `<option>${a}</option>`).join("");
   if(anos.length){ $("#d-de").value = anos[0]; $("#d-ate").value = anos[anos.length - 1]; }
+  const modo = () => { const pj = dTipo() === "pj";
+    $("#d-lab-doc").textContent = pj ? "CNPJ" : "CPF";
+    $("#d-lab-nome").textContent = pj ? "Nome da empresa ou entidade" : "Nome completo";
+    $("#d-nome").placeholder = pj ? "ex.: Alfa Serviços Ltda" : "ex.: Maria da Silva Souza";
+    $("#d-regra").innerHTML = pj ? "Busque pelo <b>CNPJ</b>, pelo <b>nome da empresa</b> (razão social) ou pelos dois."
+                                 : "Para pessoa física, informe o <b>CPF</b> e o <b>nome completo</b>, como aparece no Diário. A busca também encontra o CPF publicado com máscara (***.456.789-**).";
+    dErro(""); };
+  document.querySelectorAll('input[name="d-tipo"]').forEach(r => r.addEventListener("change", modo)); modo();
   $("#d-cpf").addEventListener("blur", e => { const d = soDigitos(e.target.value); if(d.length === 11 || d.length === 14) e.target.value = fmtDoc(d); });
   $("#d-form").addEventListener("submit", dPesquisar);
   $("#d-limpar").addEventListener("click", () => {
-    $("#d-cpf").value = ""; $("#d-nome").value = ""; $("#d-todos").checked = true;
+    $("#d-cpf").value = ""; $("#d-nome").value = ""; $("#d-sug").hidden = true; $("#d-todos").checked = true;
     document.querySelectorAll(".d-g").forEach(x => x.checked = true);
     if(anos.length){ $("#d-de").value = anos[0]; $("#d-ate").value = anos[anos.length - 1]; }
     $("#d-lista").innerHTML = ""; $("#d-total").textContent = ""; $("#d-pdf").hidden = true; $("#d-erro").hidden = true; EXTRATO = null;
@@ -955,14 +980,127 @@ async function dConsultarAno(ano, f){
   });
   return linhas;
 }
+
+// ---- pessoa física (CPF + nome) × empresa (CNPJ e/ou razão social)
+const dTipo = () => (document.querySelector('input[name="d-tipo"]:checked') || {}).value || "pf";
+const MARCAS_PJ = ["ltda","me","epp","eireli","s/a","s.a","sa","cia","companhia","associacao","instituto","fundacao","federacao","confederacao",
+  "cooperativa","sindicato","clube","liga","igreja","empresa","comercio","servicos","construtora","construcoes","engenharia","industria",
+  "distribuidora","transportes","tecnologia","consultoria","eventos","editora","agencia","hospital","clinica","farmacia","laboratorio",
+  "escola","colegio","faculdade","universidade","prefeitura","municipio","camara","secretaria","banco","consorcio","organizacao","centro",
+  "academia","esporte","esportes","esportiva","esportivo","mei","holding","grupo","participacoes","incorporadora","locadora","locacoes",
+  "importacao","exportacao","alimentos","produtos","solucoes","sistemas","comunicacao","publicidade","seguranca","vigilancia","limpeza",
+  "conservacao","radio","televisao","jornal","instituicao","conselho","ordem","partido","entidade","nucleo","rede","posto","auto","eireli-me"];
+function pareceEntidade(nome){
+  const w = semAcento(nome).replace(/[^a-z0-9/.& -]/g, " ").split(/\s+/).filter(Boolean);
+  return nome.includes("&") || w.some(x => MARCAS_PJ.includes(x) || MARCAS_PJ.includes(x.replace(/\.$/, "")));
+}
+
+// ---- quando não acha nada: confere o que falhou e sugere nomes parecidos (erro de digitação)
+const normNome = t => semAcento(String(t || "")).replace(/[^a-z0-9]+/g, " ").trim();
+function lev(a, b){
+  if(a === b) return 0;
+  let v = Array.from({length: b.length + 1}, (_, i) => i);
+  for(let i = 1; i <= a.length; i++){
+    const w = [i];
+    for(let j = 1; j <= b.length; j++) w[j] = Math.min(v[j] + 1, w[j - 1] + 1, v[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    v = w;
+  }
+  return v[b.length];
+}
+const parecido = (a, b) => 1 - lev(a, b) / Math.max(a.length, b.length, 1);
+const SIMILAR_MIN = 0.85;
+
+async function dContaNome(nome, fila){
+  let n = 0;
+  for(const ano of fila){
+    const db = (await banco(ano)).db;
+    n += (await db.query(`SELECT count(*) AS n FROM (SELECT rowid FROM atos_busca WHERE atos_busca MATCH ? LIMIT 50)`, [frase(nome)]))[0].n;
+    if(n) break;
+  }
+  return n;
+}
+async function dSugerir(nome, fila, meu){
+  const alvo = normNome(nome), nPal = alvo.split(" ").length;
+  const pal = [...new Set(alvo.split(" ").filter(w => w.length > 2 && !PARADAS.has(w)))];
+  if(!pal.length) return [];
+  const exprs = [];
+  if(pal.length >= 2){ const pares = []; for(let i = 0; i < pal.length; i++) for(let j = i + 1; j < pal.length; j++) pares.push(`NEAR("${pal[i]}" "${pal[j]}", 6)`); exprs.push(pares.join(" OR ")); }
+  exprs.push(pal.map(w => `"${w}"`).join(" OR "));
+  const cand = new Map(), anos = [...fila].sort((a, b) => b - a);
+  for(const expr of exprs){
+    for(const ano of anos){
+      if(EXTRATO !== meu) return [];
+      $("#d-total").textContent = `Procurando nomes parecidos em ${ano}…`;
+      let rows = [];
+      try { rows = await (await banco(ano)).db.query(`SELECT snippet(busca, 0, '', '', ' ', 24) AS t FROM busca WHERE busca MATCH ? LIMIT 120`, [expr]); } catch(e){ continue; }
+      for(const r of rows){
+        const toks = String(r.t).match(/[\p{L}\p{N}]+/gu) || [];
+        const nt = toks.map(normNome);
+        for(let m = Math.max(2, nPal - 1); m <= nPal + 1; m++){
+          for(let k = 0; k + m <= toks.length; k++){
+            const c = nt.slice(k, k + m).join(" ");
+            if(Math.abs(c.length - alvo.length) > alvo.length * 0.2) continue;
+            const s = parecido(c, alvo);
+            if(s < SIMILAR_MIN || s === 1) continue;
+            const x = cand.get(c) || {nome: toks.slice(k, k + m).join(" "), s, n: 0};
+            x.n++; cand.set(c, x);
+          }
+        }
+      }
+      if(cand.size >= 6) break;
+    }
+    if(cand.size) break;
+  }
+  return [...cand.values()].sort((a, b) => b.s - a.s || b.n - a.n).slice(0, 8);
+}
+async function dSemResultado(f, fila, meu){
+  const box = $("#d-sug"); box.hidden = true;
+  let msg = `Nenhum ato encontrado no período para ${esc(f.rotulo)}.`;
+  if(f.nome && f.doc){
+    const existe = await dContaNome(f.nome, fila);
+    if(EXTRATO !== meu) return;
+    if(existe){ $("#d-total").textContent = "";
+      $("#d-lista").innerHTML = `<div class="vazio">${msg} O nome <b>${esc(f.nome)}</b> aparece no Diário, mas não junto com esse ${tipoDoc(f.doc)}. Confira os números do ${tipoDoc(f.doc)}.</div>`; return; }
+  }
+  const sug = f.nome ? await dSugerir(f.nome, fila, meu) : [];
+  if(EXTRATO !== meu) return;
+  $("#d-total").textContent = "";
+  if(!sug.length){
+    $("#d-lista").innerHTML = `<div class="vazio">${msg} ${f.nome ? "Também não encontramos nomes parecidos. " : ""}Confira os números${f.nome ? " e a grafia do nome como aparece no Diário Oficial" : ""}.</div>`; return;
+  }
+  $("#d-lista").innerHTML = "";
+  box.innerHTML = `<p><b>Não encontramos resultados para “${esc(f.nome)}”.</b> Nomes parecidos que aparecem no Diário Oficial:</p>
+    <div class="d-sug-lista">${sug.map((x, i) => `<button type="button" class="d-sug-b" data-i="${i}" aria-pressed="false">${esc(x.nome)}<small>${Math.round(x.s * 100)}% parecido · ${x.n} ${x.n === 1 ? "menção" : "menções"}</small></button>`).join("")}</div>
+    <p class="hint">Clique em um nome para colocá-lo no campo e depois em <b>Pesquisar</b>.${f.doc ? " O " + tipoDoc(f.doc) + " continua o mesmo." : ""}</p>
+    <button type="button" class="btn" id="d-sug-pesq" disabled>Pesquisar com o nome escolhido</button>`;
+  box.querySelectorAll(".d-sug-b").forEach(b => b.addEventListener("click", () => {
+    box.querySelectorAll(".d-sug-b").forEach(x => x.setAttribute("aria-pressed", String(x === b)));
+    $("#d-nome").value = sug[+b.dataset.i].nome;
+    $("#d-sug-pesq").disabled = false;
+  }));
+  $("#d-sug-pesq").addEventListener("click", () => dPesquisar());
+  box.hidden = false;
+}
+
 async function dPesquisar(ev){
   ev && ev.preventDefault();
   dErro("");
   const doc = soDigitos($("#d-cpf").value), nome = $("#d-nome").value.trim().replace(/\s+/g, " ").replace(/"/g, "");
-  if(!doc && !nome) return dErro("Preencha o CPF ou CNPJ, o nome completo, ou os dois.");
-  if(doc && !(doc.length === 11 ? cpfValido(doc) : doc.length === 14 ? cnpjValido(doc) : false))
-    return dErro("O número informado não é um CPF (11 números) nem um CNPJ (14 números) válido.");
-  if(nome && nome.split(" ").filter(w => !PARADAS.has(semAcento(w))).length < 2) return dErro("Informe o nome completo (pelo menos duas palavras).");
+  const pj = dTipo() === "pj", palavras = nome.split(" ").filter(w => w && !PARADAS.has(semAcento(w))).length;
+  $("#d-sug").hidden = true;
+  if(!pj){
+    if(doc.length === 14) return dErro("Esse número é um CNPJ. Para empresa, escolha “Empresa ou entidade”.");
+    if(!doc || !nome) return dErro("Para pessoa física, informe o CPF e o nome completo.");
+    if(!cpfValido(doc)) return dErro("O CPF informado não é válido. Confira os 11 números.");
+    if(palavras < 2) return dErro("Informe o nome completo (nome e sobrenome).");
+  }else{
+    if(doc.length === 11) return dErro("Esse número é um CPF. Para pessoa física, escolha “Pessoa física”: CPF e nome são obrigatórios.");
+    if(!doc && !nome) return dErro("Informe o CNPJ, o nome da empresa, ou os dois.");
+    if(doc && !cnpjValido(doc)) return dErro("O CNPJ informado não é válido. Confira os 14 números.");
+    if(nome && !doc && !pareceEntidade(nome))
+      return dErro("Sem o CNPJ, informe a razão social como aparece no Diário (por exemplo, com LTDA, ME, S.A., Associação, Federação, Instituto). Para pessoa física, escolha “Pessoa física”.");
+    if(nome && palavras < 2) return dErro("Informe o nome da empresa com pelo menos duas palavras.");
+  }
   const marcados = [...document.querySelectorAll(".d-g:checked")].map(x => x.value);
   if(!marcados.length) return dErro("Escolha ao menos um tipo de ato.");
   const todos = marcados.length === document.querySelectorAll(".d-g").length;
@@ -987,7 +1125,7 @@ async function dPesquisar(ev){
   pr.classList.add("some"); setTimeout(() => { pr.hidden = true; }, 900);
   const n = meu.linhas.length;
   $("#d-total").textContent = n ? `${n} ato(s) encontrado(s) para ${f.rotulo}` : "";
-  if(!n){ $("#d-lista").innerHTML = `<div class="vazio">Nenhum ato encontrado no período com ${nome && doc ? "esse nome e esse documento" : nome ? "esse nome" : "esse documento"}. Confira os números e a grafia do nome como aparece no Diário Oficial.</div>`; return; }
+  if(!n){ dSemResultado(f, fila, meu); return; }
   const rx = nome ? regexTermos(`"${nome}"`, "exata") : null;
   $("#d-lista").innerHTML = meu.linhas.map((r, i) => `<div class="d-item">
     <div class="tit">${i + 1}. ${esc(r.cabecalho || r.tipo)}</div>
