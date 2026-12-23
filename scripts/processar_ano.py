@@ -31,6 +31,12 @@ RX_PDF = re.compile(r"""["'(]?([^"'()<>\s]*_edicoes/[^"'()<>\s]+?\.pdf)""", re.I
 # Formato atual do site (2026): cada edição é um formulário com <input name="doe" value="AAAA/MM/doe-AAAAMMDD.pdf">
 RX_DOE_FORM = re.compile(r"""name=["']doe["'][^>]*?value=["']([^"']+?\.pdf)["']|value=["']([^"']+?\.pdf)["'][^>]*?name=["']doe["']""", re.I)
 RX_DATA_ARQ = re.compile(r"(\d{4})(\d{2})(\d{2})")
+# Só arquivos no padrão das edições (doe-AAAAMMDD.pdf, com sufixo opcional para edições extras).
+# Em 2025/01 o site oficial listou "test.pdf", "1.pdf" e um "1.php....pdf" com código malicioso: nada disso é baixado.
+RX_NOME_EDICAO = re.compile(r"^doe-\d{8}(?:[-_][a-z0-9]{1,12})?\.pdf$", re.I)
+RX_PASTA = re.compile(r"/_edicoes/(\d{4})/(\d{2})/")
+# Ações que uma edição do Diário nunca precisa ter: código que roda ao abrir, envio de formulário, abrir programas.
+RX_PERIGO = re.compile(r"/S\s*/(?:JavaScript|Launch|SubmitForm|ImportData)\b|/JS\s*[(<]")
 
 
 DIAS_RECENTES = 10  # dias recentes conferidos pelo endereço padrão, além da lista do mês
@@ -98,15 +104,45 @@ def adivinhar_pdfs_do_mes(sessao, ano, mes, desde=None):
     return achados
 
 
+def nome_valido(url):
+    return bool(RX_NOME_EDICAO.match(url.rsplit("/", 1)[-1]))
+
+
 def data_do_link(url, ano, mes):
+    """Data da edição: o dia vem do nome do arquivo; o ano e o mês, da pasta em que o site o guardou.
+    Ex.: 2024/01/doe-20230103.pdf é a edição de 03/01/2024 (nº 4591) com o ano errado no nome."""
+    p = RX_PASTA.search(url)
+    if p:
+        ano, mes = int(p.group(1)), int(p.group(2))
     nome = url.rsplit("/", 1)[-1]
     for m in RX_DATA_ARQ.finditer(nome):
         a, me, d = map(int, m.groups())
         try:
-            return dt.date(a, me, d)
+            data = dt.date(a, me, d)
         except ValueError:
-            pass
+            continue
+        if (a, me) != (ano, mes):
+            try:
+                certa = dt.date(ano, mes, d)
+            except ValueError:
+                return data
+            log(f"  {nome}: a data do nome ({data:%d/%m/%Y}) não bate com a pasta {ano}/{mes:02d}; usando {certa:%d/%m/%Y}")
+            return certa
+        return data
     return dt.date(ano, mes, 1)  # sem dia no nome: usa o 1º dia do mês
+
+
+def acoes_perigosas(doc):
+    """Procura no PDF ações que rodam código ou enviam dados (o que um diário oficial não tem)."""
+    achados = set()
+    for x in range(1, doc.xref_length()):
+        try:
+            obj = doc.xref_object(x, compressed=True)
+        except Exception:
+            continue
+        for m in RX_PERIGO.finditer(obj):
+            achados.add(re.sub(r"\s+", "", m.group(0)).rstrip("(<"))
+    return sorted(achados)
 
 
 def precisa_ocr(doc):
@@ -202,6 +238,14 @@ def main():
                 if extras:
                     log(f"  {len(extras)} edição(ões) ainda fora da lista do mês: " + ", ".join(u.rsplit('/', 1)[-1] for u in extras))
                     achados += extras
+        fora = [u for u in achados if not nome_valido(u)]
+        if fora:
+            achados = [u for u in achados if nome_valido(u)]
+            log(f"  {len(fora)} arquivo(s) fora do padrão doe-AAAAMMDD, ignorados sem baixar: "
+                + ", ".join(u.rsplit('/', 1)[-1] for u in fora))
+            for u in fora:
+                if manifesto.get(u, {}).get("status") != "ok":
+                    manifesto[u] = {"status": "ignorado", "motivo": "nome fora do padrão doe-AAAAMMDD"}
         log(f"{ano}-{mes:02d}: {len(achados)} PDF(s) listados")
         links += [(data_do_link(u, ano, mes), u) for u in achados]
     links = sorted(set(links))
@@ -249,6 +293,13 @@ def main():
         except Exception as e:  # PDF corrompido
             log(f"  PDF ilegível: {e}")
             manifesto[url] = {"status": "erro", "data": str(data), "arquivo": arquivo}
+            continue
+        perigo = acoes_perigosas(doc)
+        if perigo:
+            doc.close()
+            destino.unlink(missing_ok=True)
+            log(f"  ATENÇÃO: PDF com ações suspeitas ({', '.join(perigo)}): não entra no acervo nem na cópia de segurança.")
+            manifesto[url] = {"status": "suspeito", "data": str(data), "acoes": perigo}
             continue
         usou_ocr = 0
         faltando = precisa_ocr(doc)

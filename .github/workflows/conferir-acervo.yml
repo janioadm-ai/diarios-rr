@@ -1,0 +1,58 @@
+# Todo mês confere o acervo inteiro (1998 até hoje) com as listas do site oficial.
+# Se o site passar a listar uma edição que o acervo não tem (inclusive em anos já concluídos),
+# reprocessa só aquele ano (o robô baixa apenas o que falta) e republica o site.
+# Resultado: Actions > Conferir acervo > execução > resumo (e o arquivo conferencia.json).
+name: Conferir acervo
+
+on:
+  schedule:
+    - cron: "47 10 3 * *"   # dia 3 de cada mês, 06:47 em Roraima
+  workflow_dispatch:
+    inputs:
+      anos:
+        description: "Anos a conferir (ex.: 2010-2012). Em branco = todos"
+        required: false
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+jobs:
+  conferir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    outputs:
+      pendentes: ${{ steps.conf.outputs.pendentes }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -q pymupdf requests
+      - id: conf
+        working-directory: scripts
+        run: python auditar_acervo.py ${{ inputs.anos && format('--anos {0}', inputs.anos) || '' }} --pasta ../trabalho
+      - uses: actions/upload-artifact@v4
+        with:
+          name: conferencia
+          path: scripts/conferencia.json
+
+  processar:
+    needs: conferir
+    if: needs.conferir.outputs.pendentes != '[]' && needs.conferir.outputs.pendentes != ''
+    strategy:
+      max-parallel: 2
+      matrix:
+        ano: ${{ fromJson(needs.conferir.outputs.pendentes) }}
+    uses: ./.github/workflows/_processar.yml
+    with:
+      ano: ${{ matrix.ano }}
+
+  publicar:
+    needs: processar
+    uses: ./.github/workflows/_publicar.yml
+    secrets: inherit
