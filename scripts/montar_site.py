@@ -177,6 +177,12 @@ def main():
     (saida / "atualizacao.json").write_text(json.dumps({"em": agora.isoformat(), "oficial": ultima_edicao_oficial(agora)}))
     # cabeçalhos do Cloudflare Pages: configs nunca em cache, pedaços em cache longo
     (saida / "_headers").write_text(
+        # segurança: o navegador não "adivinha" tipos de arquivo, não manda o endereço completo a outros sites
+        # e só o próprio site e o Portal Márcio Azevedo podem exibi-lo dentro de uma moldura (iframe)
+        "/*\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: strict-origin-when-cross-origin\n"
+        "  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()\n"
+        "  Content-Security-Policy: frame-ancestors 'self' https://www.marcioazevedo.com.br https://marcioazevedo.com.br"
+        " https://*.portal-marcio.pages.dev\n"
         "/anos.json\n  Cache-Control: no-cache\n"
         "/atualizacao.json\n  Cache-Control: no-cache\n"
         "/downloads.json\n  Cache-Control: no-cache\n"
