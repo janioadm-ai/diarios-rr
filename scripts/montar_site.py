@@ -24,6 +24,31 @@ RAIZ = Path(__file__).resolve().parent.parent
 PEDACO = 2 * 1024 * 1024  # 2 MB por arquivo: se o servidor ignorar o Range, o custo é pequeno
 
 
+def ultima_edicao_oficial(agora):
+    """Data da edição mais recente listada no site da Imprensa Oficial (mês atual e anterior), "AAAA-MM-DD".
+    Serve para o aviso "há edição publicada que ainda não entrou no acervo". Qualquer falha devolve None:
+    a publicação do site nunca depende disso."""
+    try:
+        import re as _re
+        import requests
+        from processar_ano import CABECALHOS, listar_pdfs_do_mes
+        sessao = requests.Session()
+        sessao.headers.update(CABECALHOS)
+        ano, mes = agora.year, agora.month
+        datas = []
+        for a, m in ((ano, mes), (ano - (mes == 1), 12 if mes == 1 else mes - 1)):
+            for url in listar_pdfs_do_mes(sessao, a, m):
+                d = _re.search(r"(\d{4})(\d{2})(\d{2})", url.rsplit("/", 1)[-1])
+                if d:
+                    datas.append(f"{d.group(1)}-{d.group(2)}-{d.group(3)}")
+            if datas:
+                break
+        return max(datas) if datas else None
+    except Exception as e:  # noqa: BLE001
+        print(f"Aviso: não consegui ler a lista do site oficial ({e.__class__.__name__}); sigo sem ela.")
+        return None
+
+
 def corrigir_worker(caminho: Path):
     """Alguns servidores (ex.: GitHub Pages) às vezes ignoram o pedido de trecho (Range)
     e devolvem o arquivo inteiro com status 200. A biblioteca original usaria o arquivo
@@ -149,7 +174,7 @@ def main():
     (saida / "fora.json").write_text(json.dumps(sorted(fora)))
     # hora desta publicação, no horário de Roraima (UTC-4, sem horário de verão): "Última atualização" no topo do site
     agora = datetime.now(timezone(timedelta(hours=-4))).replace(microsecond=0)
-    (saida / "atualizacao.json").write_text(json.dumps({"em": agora.isoformat()}))
+    (saida / "atualizacao.json").write_text(json.dumps({"em": agora.isoformat(), "oficial": ultima_edicao_oficial(agora)}))
     # cabeçalhos do Cloudflare Pages: configs nunca em cache, pedaços em cache longo
     (saida / "_headers").write_text(
         "/anos.json\n  Cache-Control: no-cache\n"
