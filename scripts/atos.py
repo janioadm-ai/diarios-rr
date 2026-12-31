@@ -73,8 +73,8 @@ CABECALHOS = [  # (padrão no início da linha, espécie provisória)
 ]
 RX_CABECALHO = re.compile(
     r"^[ \t]*(?P<tipo>" + "|".join(f"(?:{p})" for p, _ in CABECALHOS) + r")\b(?P<resto>[^\n]{0,600})$", re.M)
-RX_DATA_CAB = re.compile(r"(?:,?\s*(?:DE|de|De)\s+)?\d{1,2}[º°o]?\s+(?:DE|de)\s+[A-Za-zÇçÃãÉéÊêÍíÓóÔôÚú]+\s*(?:DE|de)\s+\d{4}\.?"
-                         r"|\d{1,2}[./]\d{1,2}[./]\d{4}\.?")
+RX_DATA_CAB = re.compile(r"(?:,?\s*DE\s+)?\d{1,2}[º°o]?\s+DE\s+[A-Za-zÇçÃãÉéÊêÍíÓóÔôÚú]+\s*(?:DE\s+)?\d{4}\.?"
+                         r"|\d{1,2}[./]\d{1,2}[./]\d{4}\.?", re.I)  # "DE 1º DE ABRIL 2022", "10 dE JULHO"
 RX_PREAMBULO = re.compile(r"\s(?:O|A|AO|Ao|O\(A\))\s+(?:[A-ZÀ-Ý][A-Za-zÀ-ú\-]+)|\sRESOLVE|\sCONSIDERANDO|\sno uso d")
 
 
@@ -123,7 +123,7 @@ RX_DATA_EXT = re.compile(r"(\d{1,2})[º°oO]?\s+(?:DE\s+)?([A-Z]{3,10}?)\s*(?:DE
 RX_DATA_NUM = re.compile(r"(\d{1,2})[./](\d{1,2})[./](\d{4})")
 
 
-RX_NAO_EMENTA = re.compile(r"\bno uso d|atribui[çc][õo]es|\bRESOLVE\b|\bResolve\b|CONSIDERANDO|Considerando|"
+RX_NAO_EMENTA = re.compile(r"\bno uso d|atribui[çc][õo]es\s+(?:legais|que lhe|conferidas|constitucionais)|\bRESOLVE\b|\bResolve\b|CONSIDERANDO|Considerando|"
                            r"^\d|^[a-zà-ú]|^(?:O|A|Ao|AO)\s+(?:SECRET|Secret|PRESID|Presid|DIRET|Diret|GOVERN|Govern)")
 
 
@@ -205,6 +205,7 @@ def _mes(nome):
 
 
 def _data_ato(cab):
+    cab = _arrumar_cab(cab)
     n = normalizar(cab)
     m = next((x for x in RX_DATA_EXT.finditer(n) if _mes(x.group(2))), None)
     if m:
@@ -219,15 +220,33 @@ def _data_ato(cab):
     return None
 
 
-RX_CORPO_DECRETO = re.compile(r"O\s+GOVERNADOR\s+DO\s+ESTADO|D\s?E\s?C\s?R\s?E\s?T\s?A\s*:")
+RX_CORPO_DECRETO = re.compile(r"GOVERNADORA?\s+DO\s+ESTADO|VICE-?\s?GOVERNADOR|D\s?E\s?C\s?R\s?E\s?T\s?A\s*:")
 RX_CARGO_ASSINATURA = re.compile(r"^(?:Secret[áa]ri|SECRET[ÁA]RI|Diret|DIRET|President|PRESIDENT|Procurador|PROCURADOR|"
                                  r"Controlador|CONTROLADOR|Comandante|COMANDANTE|Coordenador|COORDENADOR|Chefe|CHEFE|"
                                  r"Superintendente|SUPERINTENDENTE|Delegad|DELEGAD|Reitor|REITOR|Defensor|DEFENSOR|Ordenador)")
 
 
+MESES_RX = "JANEIRO|FEVEREIRO|MAR[CÇ]O|ABRIL|MAIO|JUNHO|JULHO|AGOSTO|SETEMBRO|OUTUBRO|NOVEMBRO|DEZEMBRO"
+
+
+def _arrumar_cab(cab):
+    """Desfaz quebras do PDF no cabeçalho, sem mudar o que ele diz:
+    'Nº 14. 392-E' -> 'Nº 14.392-E'; 'Nº 39.278- E' -> 'Nº 39.278-E';
+    'Nº279DE17DEJULHO DE 2019' -> 'Nº279 DE 17 DE JULHO DE 2019'. Antes, o número virava '14' ou perdia o
+    sufixo, e a data colada não era lida (4.266 atos com número errado no acervo em 31/12/2026)."""
+    c = re.sub(r"(?<=\d)\.\s+(?=\d{3}\b)", ".", cab or "")
+    c = re.sub(r"(?<=\d)\s*[-–]\s+([A-Za-z])\b", r"-\1", c)
+    c = re.sub(r"(?<=\d)\s+[-–]\s*([A-Za-z])\b", r"-\1", c)
+    c = re.sub(r"(?<=\d)DE(?=\d|\s|(?:" + MESES_RX + r")\b)", " DE", c)
+    c = re.sub(r"\bDE(?=\d)", "DE ", c)
+    c = re.sub(r"\b(DE)(" + MESES_RX + r")\b", r"\1 \2", c)
+    c = re.sub(r"(?<=\d)(" + MESES_RX + r")\b", r" \1", c)
+    return c
+
+
 def _numero(cab):
     """'DECRETO Nº 41.610-E, DE 13...' -> ('41.610-E', 41610); 'PORTARIA Nº 274/DETRAN/PRESI' -> ('274/DETRAN/PRESI', 274)."""
-    m = RX_NUM_ATO.search(cab)
+    m = RX_NUM_ATO.search(_arrumar_cab(cab))
     if not m:
         return None, None
     num = re.split(r",|\s+(?:DE|de|De)\s+\d", m.group("num"))[0].strip(" .,-–/")
@@ -305,7 +324,8 @@ NAO_NORMATIVO = R(r"NOMEACAO|NOMEIA|NOMEAR|DESIGNA|EQUIPE|COMISSAO|COMITE|GRUPO 
                   r"FREQUENTAR|AUTORIZACAO DE POLICIA|REVERSAO|ESCALA|\bCPF\b|\bLTDA\b|CNPJ|MATRICULA")
 PESSOAL_DIRETO = R(r"^(?:NOMEAR|EXONERAR|TORNAR SEM EFEITO|DECLARAR VAG|DESIGNAR|DISPENSAR|APOSENTAR|CONCEDER APOSENT|"
                    r"TRANSFERIR|PROMOVER|REVERTER|REINTEGRAR|AGREGAR|CEDER|LOTAR|REMOVER|RECONDUZIR)")
-FORMULA = {"LEI": R(r"SANCIONO|PROMULGO|FACO SABER|ASSEMBLEIA LEGISLATIVA (?:DO ESTADO DE RORAIMA )?APROV|"
+FORMULA = {"LEI": R(r"SANCIONO|PROMULGO|PROMULGA A SEGUINTE|FACO SABER|FAZ SABER|PLENARIO APROVOU|"
+                    r"ASSEMBLEIA LEGISLATIVA (?:DO ESTADO DE RORAIMA )?APROV|"
                     r"DECRETA E EU SANCIONO|NOS TERMOS DO ART\.? ?4[23]"),
            "DECRETO": R(r"\bDECRETA\b|D E C R E T A|NO USO D[AE]S? (?:ATRIBUI|SUAS)|CONFERE O ART"),
            "OUTRO": R(r"\bRESOLVE|R E S O L V E|\bRESOLVEM|NO USO D[AE]S? (?:ATRIBUI|SUAS|COMPETENCIA)|APROVOU|\bART\.? ?1")}
@@ -345,6 +365,11 @@ def efeito_geral(D, segmento):
     return not CONCRETO.search(s[:8000])
 
 
+RX_VERBO_EMENTA = re.compile(r"^(?:Altera|Revoga|Inclui|Acrescenta|Disp[õo]e|Institui|Fixa|Cria|Autoriza|Denomina|"
+                             r"Declara|Estabelece|Reconhece|Regulamenta|Modifica|Torna|Pro[íi]be|Obriga|Assegura|"
+                             r"Garante|Concede|Abre|Aprova|Extingue|Transforma|Reajusta|Prorroga|Suspende|Ratifica)\b")
+
+
 def parece_ementa(t):
     """Ementa de verdade é frase: muitas letras, não começa com título de tabela."""
     t = (t or "").strip()
@@ -353,7 +378,8 @@ def parece_ementa(t):
     amostra = [ch for ch in t[:200] if not ch.isspace()]
     letras = sum(ch.isalpha() for ch in amostra)
     digitos = sum(ch.isdigit() for ch in amostra)
-    if letras < 0.7 * len(amostra) or digitos > 0.25 * len(amostra):
+    verbo = RX_VERBO_EMENTA.match(t)  # "Revoga a Lei nº 1.302, de 22 de janeiro de 2019": curta e cheia de números
+    if letras < (0.55 if verbo else 0.7) * len(amostra) or digitos > (0.4 if verbo else 0.25) * len(amostra):
         return False
     return not re.match(r"^(?:DATA|NOME|CPF|MATR[IÍ]CULA|CARGO|ANEXO|TABELA|QUADRO|ITEM|N[º°]|ORD)\b", normalizar(t))
 
@@ -371,7 +397,7 @@ def norma_valida(especie, cab, ementa, segmento, tem_ementa, data_edicao=None):
             data = data_edicao
     if not data:
         return False
-    if data_edicao and not (_menos_dias(data_edicao, 400) <= data <= data_edicao):
+    if data_edicao and not (_menos_dias(data_edicao, 400) <= data <= _menos_dias(data_edicao, -3)):
         return False
     m = RX_ANO_NO_NUMERO.match(re.sub(r"^.*?(?=N\s*[º°.])", "", cab, count=1))
     if m:
@@ -650,8 +676,15 @@ class Extrator:
             cab, sobra = _separar_cabecalho(m.group("tipo"), m.group("resto"))
             sl = sobra.lstrip(" .")
             if especie in NUMERADOS and sl and (sl[0] in ",;)" or sl[0].islower()):
-                continue  # "DECRETO Nº 644-P, DE 7 DE ABRIL DE 2026, publicado..." = citação
-            cab = re.sub(r"\s+", " ", cab)
+                # "DECRETO Nº 644-P, DE 7 DE ABRIL DE 2026, publicado..." = citação. Mas o cabeçalho que fecha a data
+                # com ponto ("...DE 8 DE JULHO DE 2013. janeiro de 2014, será d") é a coluna vizinha colada pelo PDF:
+                # fica, se logo depois vier o corpo do ato
+                coluna = (sl[0].islower() and re.search(r"\d{4}\s*\.\s*$", cab.rstrip())
+                          and (FORMULA["LEI" if especie in ("LEI", "LEI_C") else "DECRETO"].search(
+                              normalizar(full[m.end():m.end() + 2500])) or RX_CORPO_DECRETO.search(full[m.end():m.end() + 2500])))
+                if not coluna:
+                    continue
+            cab = _arrumar_cab(re.sub(r"\s+", " ", cab))
             segmento = (sobra + "\n" if sobra.strip() else "") + full[m.end():fim_seg]
             depois = segmento[:4000]
             data_local = None
@@ -694,7 +727,16 @@ class Extrator:
             data_ato = _data_ato(cab) or data_local
             if (data_edicao and data_ato and especie in ("DECRETO", "LEI", "LEI_C")
                     and data_ato < _menos_dias(data_edicao, 60)):
-                continue  # ex.: "DECRETO Nº 26.695-E DE 15 DE ABRIL DE 2019" citado numa justificativa de 2026
+                # ex.: "DECRETO Nº 26.695-E DE 15 DE ABRIL DE 2019" citado numa justificativa de 2026. Fica se o corpo do
+                # ato vem logo depois (ementa + "O GOVERNADOR..."/"promulga"): ano digitado errado no cabeçalho
+                # ("DECRETO Nº 36.066-E, DE 28 DE MAIO DE 2023" num diário de 28/05/2024) ou lei publicada meses depois
+                inicio = segmento[:900]
+                dia_mes = data_ato[5:7] == data_edicao[5:7] and abs(int(data_ato[8:10]) - int(data_edicao[8:10])) <= 3
+                corpo = RX_CORPO_DECRETO.search(inicio) or FORMULA["LEI"].search(normalizar(inicio))
+                antes_cab = normalizar(full[max(0, m.start() - 1500):m.start()])
+                if (not corpo or not (dia_mes or tem_ementa) or re.search(r"PUBLICAD[OA] NO D", normalizar(segmento[:250]))
+                        or re.search(r"S ?U ?M ?A ?R ?I ?O", antes_cab)):
+                    continue
             if (data_edicao and data_ato and especie in NUMERADOS and especie not in ("DECRETO", "LEI", "LEI_C")
                     and data_ato < _menos_dias(data_edicao, 365)):
                 continue  # ex.: "RESOLUÇÃO Nº 17, DE 20 DE JUNHO DE 2011" citada num diário de 2026

@@ -1,0 +1,113 @@
+{
+ "atos": [
+  {
+   "pagina": 12,
+   "especie": "Portarias",
+   "tipo": "Portaria de pessoal",
+   "rotina": "Licenças e readaptações",
+   "numero": "280/2016/GAB/PRESI/IPER",
+   "numero_base": 280,
+   "data_ato": null,
+   "orgao": "|IPER|",
+   "cabecalho": "PORTARIA Nº. 280/2016/GAB/PRESI/IPER",
+   "ementa": "Conceder o benefício de Auxílio-Doença aos servidores abaixo relacionados: PROCESSO NOME MATRICULA PERÍODO DIAS 0512P/2016 ANTONIO BATISTA DOS SANTOS 50000318 08/03/2015 – 31/03/2015 24 0513P/2016 JOÃO ADELINO DA SILVA 50002517 23/09/2015 – 07/10/2015 15 08/10/2015 – 06/11/2015 30 0517P/2016 JOÃO…"
+  },
+  {
+   "pagina": 12,
+   "especie": "Portarias",
+   "tipo": "Portaria de pessoal",
+   "rotina": "",
+   "numero": "281/2016/GAB/PRESI/IPER",
+   "numero_base": 281,
+   "data_ato": null,
+   "orgao": "|IPER|",
+   "cabecalho": "PORTARIA Nº. 281/2016/GAB/PRESI/IPER",
+   "ementa": "Conceder o benefício de Salário-Família aos segurados abaixo relacionados: Nº PROCESSO NOME DO SEGURADO NOME DO DEPENDENTE PERÍODO 0829P/2016 JOSE SILVA SANTANA SOUZA BENJAMIM SILVA SANTANA SILVESTRE SOUZA 26/02/2016 – 30/11/2029 0834P/2016 NAYRA SCHYMILLE MAGALHÃES SE SOUZA JOSE RAFAEL MAGALHÃES…"
+  },
+  {
+   "pagina": 12,
+   "especie": "Outros",
+   "tipo": "Errata / Retificação",
+   "rotina": "",
+   "numero": null,
+   "numero_base": null,
+   "data_ato": null,
+   "orgao": "|ITERAIMA|",
+   "cabecalho": "ERRATA.",
+   "ementa": "INSTITUTO DE TERRAS E COLONIZAÇÃO DO ESTADO DE RORAIMA CONTRATO 01/2016"
+  },
+  {
+   "pagina": 12,
+   "especie": "Licitações e contratos",
+   "tipo": "Extrato de contrato",
+   "rotina": "",
+   "numero": null,
+   "numero_base": null,
+   "data_ato": null,
+   "orgao": "|CAER|",
+   "cabecalho": "EXTRATO DE CONTRATO",
+   "ementa": "CONTRATO Nº:024/2016"
+  },
+  {
+   "pagina": 12,
+   "especie": "Licitações e contratos",
+   "tipo": "Extrato de contrato",
+   "rotina": "",
+   "numero": null,
+   "numero_base": null,
+   "data_ato": null,
+   "orgao": "|CAER|",
+   "cabecalho": "EXTRATO DE CONTRATO",
+   "ementa": "CONTRATO Nº: 047/2015 – 1º Aditivo"
+  },
+  {
+   "pagina": 12,
+   "especie": "Licitações e contratos",
+   "tipo": "Aviso de licitação",
+   "rotina": "",
+   "numero": null,
+   "numero_base": null,
+   "data_ato": null,
+   "orgao": "|CAER|",
+   "cabecalho": "AVISO DE LICITAÇÃO",
+   "ementa": "NATUREZA: PREGÃO SRP N° 018/2016"
+  },
+  {
+   "pagina": 12,
+   "especie": "Licitações e contratos",
+   "tipo": "Aviso de licitação",
+   "rotina": "",
+   "numero": null,
+   "numero_base": null,
+   "data_ato": null,
+   "orgao": "|CODESAIMA|",
+   "cabecalho": "AVISO DE LICITAÇÃO",
+   "ementa": "Processo n°: 028/2016 Pregão Presencial n°: 003/2016 Tipo: Menor Preço por Item OBJETO: CONTRATAÇÃO DE EMPRESA PARA AQUISIÇÃO DE BOBINAS PARA ENVASE DE ÁGUA POTÁVEL DE ACORDO COM AS NECESSIDADES DA COMPA- NHIA DE DESENVOLVIMENTO DE RORAIMA – CODESAIMA. DATA E HORÁRIO PARA RECEBIMENTO DE…"
+  },
+  {
+   "pagina": 12,
+   "especie": "Licitações e contratos",
+   "tipo": "Aviso de licitação",
+   "rotina": "",
+   "numero": null,
+   "numero_base": null,
+   "data_ato": null,
+   "orgao": "",
+   "cabecalho": "AVISO DE LICITAÇÃO",
+   "ementa": "PREGÃO ELETRÔNICO Nº 018/2016 - SRP PROC. Nº 844/2015 TIPO: MENOR PREÇO POR LOTE"
+  },
+  {
+   "pagina": 13,
+   "especie": "Leis",
+   "tipo": "Lei ordinária",
+   "rotina": "",
+   "numero": "1040",
+   "numero_base": 1040,
+   "data_ato": "2016-05-04",
+   "orgao": "|Governadoria / Casa Civil|",
+   "cabecalho": "LEI Nº 1040 DE 4 DE MAIO DE 2016",
+   "ementa": "Cria o Programa de Apoio Médico-Terapêutico e Educacional aos Portadores de Deficiência Auditiva Profunda, e dá outras providências"
+  }
+ ],
+ "relacoes": []
+}
