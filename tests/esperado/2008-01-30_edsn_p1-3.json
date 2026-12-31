@@ -1,0 +1,89 @@
+{
+ "atos": [
+  {
+   "pagina": 1,
+   "especie": "Decretos",
+   "tipo": "Decreto orçamentário (créditos)",
+   "rotina": "",
+   "numero": "8628-E",
+   "numero_base": 8628,
+   "data_ato": "2008-01-25",
+   "orgao": "|Governadoria / Casa Civil|",
+   "cabecalho": "DECRETO Nº 8628-E DE 25 DE JANEIRO DE 2008.",
+   "ementa": "Abre no orçamento vigente o crédito suplementar de R$ 4.069.897,00 (quatro milhões, sessenta e nove mil, oitocentos e noventa e sete reais) e dá outras providências"
+  },
+  {
+   "pagina": 2,
+   "especie": "Decretos",
+   "tipo": "Decreto orçamentário (créditos)",
+   "rotina": "",
+   "numero": "8630-E",
+   "numero_base": 8630,
+   "data_ato": "2008-01-25",
+   "orgao": "|Governadoria / Casa Civil|",
+   "cabecalho": "DECRETO Nº 8630-E DE 25 DE JANEIRO DE 2008.",
+   "ementa": "Abre no orçamento vigente o crédito suplementar de R$ 1.074.277,00 (um milhão, setenta e quatro mil, duzentos e setenta e sete reais) e dá outras providências"
+  },
+  {
+   "pagina": 3,
+   "especie": "Decretos",
+   "tipo": "Decreto orçamentário (créditos)",
+   "rotina": "",
+   "numero": "8632-E",
+   "numero_base": 8632,
+   "data_ato": "2008-01-28",
+   "orgao": "|Governadoria / Casa Civil|",
+   "cabecalho": "DECRETO Nº 8632-E DE 28 DE JANEIRO DE 2008.",
+   "ementa": "Abre no orçamento vigente o crédito suplementar de R$ 45.500,00 (quarenta e cinco mil e quinhentos reais) e dá outras providências"
+  },
+  {
+   "pagina": 3,
+   "especie": "Decretos",
+   "tipo": "Decreto orçamentário (créditos)",
+   "rotina": "",
+   "numero": "8633-E",
+   "numero_base": 8633,
+   "data_ato": "2008-01-28",
+   "orgao": "|Governadoria / Casa Civil|",
+   "cabecalho": "DECRETO Nº 8633-E DE 28 DE JANEIRO DE 2008.",
+   "ementa": "Abre no orçamento vigente o crédito suplementar de R$ 10.000,00 (dez mil reais) e dá outras providências"
+  },
+  {
+   "pagina": 3,
+   "especie": "Portarias",
+   "tipo": "Portaria de pessoal",
+   "rotina": "Substituições",
+   "numero": "005/2008/UGAM/ASCOM",
+   "numero_base": 5,
+   "data_ato": null,
+   "orgao": "",
+   "cabecalho": "PORTARIA Nº 005/2008/UGAM/ASCOM",
+   "ementa": "DESIGNAR a Servidora Federal ANTONIA MARIA MATIAS DA SILVA – Siape nº 0713001 para responder pela Gerencia do Núcleo Administrativo e Pessoal da Unidade Gestora de Atividade Meio da Secretaria de Imprensa e Comunicação. Art. 2º Esta Portaria entra em vigor na data de sua publicação. Gabinete do…"
+  },
+  {
+   "pagina": 3,
+   "especie": "Portarias",
+   "tipo": "Portaria de pessoal",
+   "rotina": "Substituições",
+   "numero": "006/2008/UGAM/ASCOM",
+   "numero_base": 6,
+   "data_ato": null,
+   "orgao": "",
+   "cabecalho": "PORTARIA Nº 006/2008/UGAM/ASCOM",
+   "ementa": "DESIGNAR o Servidor LUIZ GONZAGA CABRAL DE ANDRADE – CNES-IV – Assessor Especial para responder pela manutenção do Portal do Governo desta Secretaria de Imprensa e Comunicação, promovendo a coleta de informações e sua atualização. Art. 2º Esta Portaria entra em vigor na data de sua publicação.…"
+  },
+  {
+   "pagina": 3,
+   "especie": "Editais",
+   "tipo": "Edital de notificação / intimação",
+   "rotina": "",
+   "numero": null,
+   "numero_base": null,
+   "data_ato": null,
+   "orgao": "|PGE|",
+   "cabecalho": "EDITAL DE CIENTIFICAÇÃO COM PRAZO DE DEZ DIAS",
+   "ementa": "O Procurador Chefe da Dívida Ativa, bem como a chefe da divisão de parcelamento e Dívida Ativa da Procuradoria da Dívida Ativa da Procuradoria Geral do Estado, no uso de suas atribuições legais, faz saber a todos os que nesse EDITAL, vierem ou dele conhecimento tiverem, que estão nessa divisão para…"
+  }
+ ],
+ "relacoes": []
+}

@@ -28,7 +28,8 @@ TAXONOMIA = [
     ("Decretos", ["Decreto regulamentar / normativo", "Decreto orçamentário (créditos)",
                   "Decreto tributário / fiscal", "Decreto de calamidade / emergência",
                   "Decreto de ponto facultativo / feriado", "Decreto de imóveis / desapropriação",
-                  "Decreto de pessoal", "Decreto legislativo (ALE)", "Decreto municipal", "Outros decretos"]),
+                  "Decreto de cargos / estrutura", "Decreto de pessoal", "Decreto legislativo (ALE)", "Decreto municipal",
+                  "Outros decretos"]),
     ("Portarias", ["Portaria normativa", "Portaria de comissão / fiscalização", "Portaria de pessoal",
                    "Portaria conjunta", "Outras portarias"]),
     ("Normas de colegiados", ["Resolução", "Instrução normativa", "Deliberação", "Outros atos de colegiados"]),
@@ -134,6 +135,21 @@ def R(p):
 DEC_CALAMIDADE = R(r"CALAMIDADE|SITUACAO DE EMERGENCIA|ESTADO DE EMERGENCIA|EMERGENCIA EM SAUDE")
 DEC_ORCAMENTO = R(r"ABRE NO ORCAMENTO|CREDITO (?:SUPLEMENTAR|ESPECIAL|EXTRAORDINARIO|ADICIONAL)|REMANEJAD|"
                   r"FICA DISTRIBUIDO|QUADRO DE DETALHAMENTO|TRANSPOSICAO|TRANSFERENCIA DE DOTAC|REMANEJAMENTO")
+# Crédito orçamentário = ato que MEXE nos valores do orçamento. Decide pelo verbo que abre a ementa (ou o Art. 1º),
+# não por uma palavra solta: "Dispõe sobre procedimentos para abertura de créditos" é norma, não crédito.
+DEC_CREDITO = R(r"^(?:\W|ANTONIO DENARIUM|\(?ASSINATURA ELETRONICA\)?|OFICIAL)*(?:"
+                r"(?:RE)?ABRE (?:NO |AO |O )?(?:ORCAMENTO|CREDITO)|FICA(?:M)? (?:RE)?ABERTOS? (?:NO |AO |O )?(?:ORCAMENTO|CREDITO)|"
+                r"FICA(?:M)? (?:REMANEJAD|DISTRIBUID|DEVOLVID|TRANSPOST|TRANSFERID)|"
+                r"DISPOE SOBRE (?:O |A )?(?:REMANEJAMENTO|DEVOLUCAO|TRANSPOSICAO|TRANSFERENCIA DE DOTAC)|"
+                r"REMANEJA |TRANSPOE |(?:APROVA|ALTERA) O QUADRO DE DETALHAMENTO|ABRE CREDITO)")
+# Remanejamento, distribuição ou devolução de CARGOS entre órgãos: mexe na estrutura, não no orçamento.
+DEC_CARGOS = R(r"^(?:FICA(?:M)? (?:REMANEJAD|DISTRIBUID|DEVOLVID|TRANSFERID|TRANSPOST)\w*\b.{0,60}?\bCAR?GO|"
+               r"DISPOE SOBRE (?:O |A )?(?:REMANEJAMENTO|DEVOLUCAO|DISTRIBUICAO|TRANSFERENCIA)\w*(?: TEMPORARI[OA])?"
+               r"(?: D[EOA]S?)? CAR?GO)")
+# Norma sobre a execução do orçamento (não mexe em valores, dá regras): fica no ementário de normas.
+DEC_EXECUCAO = R(r"LIMITACAO DE EMPENHO|LIMITADO O EMPENHO|CONTINGENCIAMENTO|PROGRAMACAO (?:E EXECUCAO )?F\w*NANCEIRA|"
+                 r"EXECUCAO ORCAMENTARIA|ENCERRAMENTO D[OA] (?:EXERCICIO|EXECUCAO)|CRONOGRAMA (?:MENSAL )?DE DESEMBOLSO|"
+                 r"GESTAO ORCAMENTARIA|EMENDAS PARLAMENTARES|UNIDADES ORCAMENTARIAS")
 DEC_FISCAL = R(r"BENEFICIOS? FISCA|\bICMS\b|\bIPVA\b|\bITCD\b|TRIBUT|ISENCAO|DIFERIMENTO|CREDITO PRESUMIDO|"
                r"REGULAMENTO DO ICMS|CONVENIO ICMS|SUBSTITUICAO TRIBUTARIA")
 DEC_PONTO = R(r"PONTO FACULTATIVO|PONTO SERA FACULTATIVO|PONTO E FACULTATIVO|FERIADO|EXPEDIENTE NAS REPARTICOES|HORARIO DE EXPEDIENTE|EXPEDIENTE DOS ORGAOS")
@@ -203,6 +219,7 @@ def _data_ato(cab):
     return None
 
 
+RX_CORPO_DECRETO = re.compile(r"O\s+GOVERNADOR\s+DO\s+ESTADO|D\s?E\s?C\s?R\s?E\s?T\s?A\s*:")
 RX_CARGO_ASSINATURA = re.compile(r"^(?:Secret[áa]ri|SECRET[ÁA]RI|Diret|DIRET|President|PRESIDENT|Procurador|PROCURADOR|"
                                  r"Controlador|CONTROLADOR|Comandante|COMANDANTE|Coordenador|COORDENADOR|Chefe|CHEFE|"
                                  r"Superintendente|SUPERINTENDENTE|Delegad|DELEGAD|Reitor|REITOR|Defensor|DEFENSOR|Ordenador)")
@@ -252,12 +269,22 @@ def _texto_legivel(t):
 
 ESPACOS = str.maketrans({c: " " for c in "\u00a0\u2007\u202f\u2009\u200a\u2002\u2003\u2004\u2005\u2006\u2008\u205f\u3000"})
 RX_LARGURA_ZERO = re.compile(r"[\u200b\u200c\u200d\u2060\ufeff\u00ad]")
+# o "espaço de largura zero" às vezes é o único separador entre palavras ("LEI Nº 2.103, DE 14 DE\u200bJANEIRO DE 2025"):
+# apagado, a data vira "DEJANEIRO" e a lei some. Vira espaço quando um dos lados é palavra de data ou conectivo; no
+# resto (antes de pontuação, no meio de nomes: "PEREI\u200bRA") é apagado.
+SEPARA_ZW = {"DE", "DA", "DO", "DOS", "DAS", "E", "JANEIRO", "FEVEREIRO", "MARÇO", "MARCO", "ABRIL", "MAIO", "JUNHO",
+             "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO", "NOVEMBRO", "DEZEMBRO"}
+RX_ZW_ENTRE = re.compile(r"(\w+)[\u200b\u2060](?=(\w+))")
+
+
+def _zw_espaco(m):
+    return m.group(1) + (" " if m.group(1).upper() in SEPARA_ZW or m.group(2).upper() in SEPARA_ZW else "")
 
 
 def _limpar_pagina(t):
     # o PDF da Imprensa usa espaços "não separáveis" no início das linhas ("\xa0DECRETO Nº..."): viram espaço comum,
     # senão o cabeçalho do ato não é reconhecido (era a causa de decretos fora do ementário)
-    t = RX_LARGURA_ZERO.sub("", (t or "").translate(ESPACOS))
+    t = RX_LARGURA_ZERO.sub("", RX_ZW_ENTRE.sub(_zw_espaco, (t or "").translate(ESPACOS)))
     t = RX_TOPO.sub("", t)
     return RX_RODAPE.sub("", t)
 
@@ -373,9 +400,15 @@ def classificar(especie, cab, ementa, segmento, tem_ementa):
             return "Decreto municipal", ""
         if suf == "P" or PESSOAL_DIRETO.search(D):
             return "Decreto de pessoal", _primeira_rotina(D)
+        if DEC_CARGOS.search(D):
+            return "Decreto de cargos / estrutura", ""
+        if DEC_CREDITO.search(D):
+            return "Decreto orçamentário (créditos)", ""
+        if NORMATIVO_INICIO.search(D) and DEC_EXECUCAO.search(D):
+            return "Decreto regulamentar / normativo", ""
         if DEC_CALAMIDADE.search(D):
             return "Decreto de calamidade / emergência", ""
-        if DEC_ORCAMENTO.search(D):
+        if DEC_ORCAMENTO.search(D) and not NORMATIVO_INICIO.search(D):
             return "Decreto orçamentário (créditos)", ""
         if DEC_FISCAL.search(D):
             return "Decreto tributário / fiscal", ""
@@ -512,19 +545,28 @@ class _Forcado:
         return self._g[k]
 
 
+# O que pode vir antes do cabeçalho de um número que faltou. O PDF cola o cabeçalho em outras linhas:
+# "(assinatura eletrônica)DECRETO Nº 28.583-E", "PÁG. 15 DECRETO Nº 29.578-E", "Governador do Estado de Roraima DECRETO
+# Nº 28.684- E". Fica de fora só o que é citação ou título de anexo: "ANEXO ÚNICO DO DECRETO", "alterado pelo DECRETO".
+_ESQUERDA_FORCADO = (r"(?<![A-Za-zÀ-ú])(?<!\bDO )(?<!\bDA )(?<!\bAO )(?<!\bNO )(?<!\bNA )(?<!\bO )(?<!\bPELO )"
+                     r"(?<!\bPELA )(?<!\bdo )(?<!\bda )(?<!\bao )(?<!\bno )(?<!\bna )(?<!\bo )(?<!\bpelo )(?<!\bpela )"
+                     r"(?<!\bE )(?<!\be )(?<!\bDOS )(?<!\bdos )")
+
+
 def _cabecalhos_forcados(full, forcar):
-    """Acha o cabeçalho de um número que faltou: 'DECRETO' em MAIÚSCULAS, no início da linha ou logo após o fim de
-    outro trecho (ex.: '...código CRC 1A2B3C. DECRETO Nº 41.030-E, DE 2 DE JULHO DE 2026'), seguido da data em
-    maiúsculas. Citações no meio do texto ('nos termos do Decreto nº ...') ficam de fora."""
+    """Acha o cabeçalho de um número que faltou: 'DECRETO' em MAIÚSCULAS, mesmo colado a outro trecho (ver
+    _ESQUERDA_FORCADO), seguido do número exato e da data com o mês em maiúsculas ('DE 2 DE JULHO DE 2026').
+    Citações ('nos termos do Decreto nº 41.030-E, de 2 de julho de 2026') ficam de fora pelo mês em minúsculas
+    e pela palavra que vem antes."""
     achados = []
     for fam, n, suf in forcar:
         especie, rx_tipo = FAMILIA_CAB[fam]
         sufixo = (r"\s*[-–]\s*" + suf + r"\b") if suf else r"(?![\d.])"
-        rx = re.compile(r"(?:^|(?<=[.;:]\s)|(?<=[.;:]))[ \t]*(?P<tipo>" + rx_tipo + r")\s*N\s*[º°o.]*\s*\.?\s*:?\s*"
+        rx = re.compile(_ESQUERDA_FORCADO + r"(?P<tipo>" + rx_tipo + r")\s*N\s*[º°o.]*\s*\.?\s*:?\s*"
                         + _num_flex(n) + sufixo + r"(?P<resto>[^\n]{0,300})", re.M | (re.I if False else 0))
         for m in rx.finditer(full):
             resto = m.group("resto")
-            if not re.match(r"\s*,?\s*(?:DE|De)?\s*\d{1,2}[º°o]?\s+(?:DE\s+)?[A-ZÇÃÉÊÍÓÔÚ]{3,}\s+DE\s+\d{4}", resto):
+            if not re.match(r"\s*,?\s*(?:DE|De)?\s*\d{1,2}[º°o]?\s+(?:DE\s+)?[A-ZÇÃÉÊÍÓÔÚ]{3,}\s+(?:DE\s+)?\d{4}", resto):
                 continue
             num_txt = f"{n:,}".replace(",", ".") + (f"-{suf}" if suf else "")
             achados.append((_Forcado(m.start("tipo"), m.end(), m.group("tipo"), f" Nº {num_txt}{resto}"), especie))
@@ -657,8 +699,9 @@ class Extrator:
                 continue  # ex.: "RESOLUÇÃO Nº 17, DE 20 DE JUNHO DE 2011" citada num diário de 2026
             if data_edicao and data_ato and especie == "DECRETO" and data_ato < _menos_dias(data_edicao, 3):
                 antes = full[max(0, m.start() - 200):m.start()].rstrip().rsplit("\n", 1)[-1].strip()
-                if RX_CARGO_ASSINATURA.match(antes):
+                if RX_CARGO_ASSINATURA.match(antes) and not RX_CORPO_DECRETO.search(segmento[:1500]):
                     continue  # decreto de nomeação citado sob a assinatura de quem assina o ato
+                    # (um decreto de verdade logo após uma assinatura tem "O GOVERNADOR..." ou "DECRETA": fica)
             meta_id, npag, _ = pagina_de(m.start())
             numero, numero_base = _numero(cab)
             atos.append({"especie": ESPECIE_DE[tipo], "tipo": tipo, "rotina": rotina,

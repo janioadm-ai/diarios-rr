@@ -90,11 +90,12 @@
   .acoes a:hover,.acoes button:hover{text-decoration:underline}
   .completo{background:#f8f9fa;border:1px solid #eee;border-radius:8px;padding:14px;margin-top:10px;font-size:13.5px;line-height:1.5;white-space:pre-wrap;max-height:420px;overflow:auto}
   .atualizacao-topo{margin:6px 0 0;font-size:13.5px;font-weight:500;color:var(--texto)}
-  /* barra de carregamento da pesquisa: listras andando enquanto procura; enche conforme os trechos chegam */
-  .progresso{position:sticky;top:0;z-index:30;height:8px;margin:22px 0 -14px;border-radius:999px;background:#e8eef7;overflow:hidden;box-shadow:inset 0 1px 2px rgba(0,0,0,.08)}
+  /* barra de carregamento da pesquisa: listras andando enquanto procura; enche conforme os trechos chegam.
+     Cores do site: azul, verde, amarelo e branco (o fundo da trilha é mais escuro para o branco aparecer) */
+  .progresso{position:sticky;top:0;z-index:30;height:8px;margin:22px 0 -14px;border-radius:999px;background:#c9d7ea;overflow:hidden;box-shadow:inset 0 1px 2px rgba(0,0,0,.08)}
   .progresso[hidden]{display:none}
-  .progresso .barra{height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,#0b4ea2,#138a3e 45%,#f4c20d 75%,#d62b2b);transition:width .35s ease}
-  .progresso.indet .barra{width:100%!important;background:repeating-linear-gradient(115deg,#0b4ea2 0 22px,#138a3e 22px 44px,#f4c20d 44px 66px,#d62b2b 66px 88px);background-size:176px 100%;animation:andar .9s linear infinite}
+  .progresso .barra{height:100%;width:0;border-radius:999px;background:linear-gradient(90deg,#0b4ea2,#138a3e 45%,#f4c20d 75%,#ffffff);box-shadow:inset 0 0 0 1px rgba(11,78,162,.18);transition:width .35s ease}
+  .progresso.indet .barra{width:100%!important;background:repeating-linear-gradient(115deg,#0b4ea2 0 22px,#138a3e 22px 44px,#f4c20d 44px 66px,#ffffff 66px 88px);background-size:176px 100%;animation:andar .9s linear infinite}
   .progresso.some{opacity:0;transition:opacity .5s ease .3s}
   @keyframes andar{to{background-position:176px 0}}
   @media (prefers-reduced-motion:reduce){.progresso.indet .barra{animation:none;opacity:.7}}
@@ -121,6 +122,9 @@
 .abas a:hover{background:#e8f0fb}
 .abas a.ativa{background:#0b4ea2;border-color:#0b4ea2;color:#fff}
 .abas a:focus-visible{outline:2px solid var(--azul);outline-offset:2px}
+/* celular: as abas quebram em linhas (antes rolavam de lado e a aba aberta podia ficar escondida) */
+@media (max-width:700px){.abas{flex-wrap:wrap;overflow:visible;border-bottom:0;gap:6px}
+  .abas a{flex:1 1 auto;text-align:center;border-radius:10px;border-bottom:1px solid #dadce0;padding:9px 10px;font-size:13.5px}}
   [hidden]{display:none!important}
   /* ementário (formato inspirado no SAPL) */
   .e-form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 16px;margin-bottom:6px}
@@ -259,6 +263,7 @@ addEventListener('message',e=>{if(!OK.test(e.origin)||!e.data||e.data.portal!==1
   <nav class="abas" aria-label="Seções">
     <a href="#" data-aba="pesquisa" class="ativa">Pesquisa geral</a>
     <a href="#ementario" data-aba="ementario">Ementário de normas</a>
+    <a href="#creditos" data-aba="creditos">Créditos orçamentários</a>
     <a href="#extrato" data-aba="extrato">Extrato por CPF, CNPJ ou nome</a>
     <a href="#download" data-aba="download">Download</a>
   </nav>
@@ -325,7 +330,7 @@ addEventListener('message',e=>{if(!OK.test(e.origin)||!e.data||e.data.portal!==1
   <section id="aba-ementario" hidden aria-label="Ementário de normas">
     <form id="e-form" autocomplete="off">
       <div class="e-form">
-        <label>Tipo da norma<select id="e-tipo"><option value="">Todos</option></select></label>
+        <label id="e-tipo-rot">Tipo da norma<select id="e-tipo"><option value="">Todos</option></select></label>
         <label>Número<input id="e-numero" inputmode="numeric" placeholder="ex.: 41.610"></label>
         <label>Ano<select id="e-ano"><option value="">Todos</option></select></label>
         <label>Órgão<select id="e-orgao"><option value="">Todos</option></select></label>
@@ -354,7 +359,8 @@ addEventListener('message',e=>{if(!OK.test(e.origin)||!e.data||e.data.portal!==1
       <div id="e-lista"></div>
     </div>
     <button id="e-mais" class="mais" hidden>Carregar mais normas</button>
-    <p class="nota">Ementário: leis, decretos regulamentares, tributários e de calamidade, portarias normativas, resoluções, instruções normativas e deliberações publicados no Diário Oficial. Relacionamentos lidos automaticamente da ementa; confira sempre a publicação original.</p>
+    <p class="nota" id="e-nota-cred" hidden>Créditos orçamentários: decretos que abrem ou reabrem créditos (suplementares, especiais e extraordinários), remanejam, transpõem ou transferem dotações e aprovam ou alteram o Quadro de Detalhamento da Despesa (QDD). As normas sobre a execução do orçamento (programação financeira, limitação de empenho, encerramento do exercício) ficam no Ementário de normas. Confira sempre a publicação original.</p>
+    <p class="nota" id="e-nota">Ementário: leis, decretos regulamentares, tributários, de calamidade, de imóveis e de ponto facultativo, portarias normativas, resoluções, instruções normativas e deliberações publicados no Diário Oficial. Os decretos que abrem créditos ou remanejam dotações ficam na aba Créditos orçamentários. Relacionamentos lidos automaticamente da ementa; confira sempre a publicação original.</p>
   </section>
   <section id="aba-extrato" hidden aria-label="Extrato de publicações por CPF, CNPJ ou nome">
     <form id="d-form" autocomplete="off" novalidate>
@@ -408,7 +414,7 @@ addEventListener('message',e=>{if(!OK.test(e.origin)||!e.data||e.data.portal!==1
       pessoais que aparecem nas buscas constam das publicações originais. A consulta não exige cadastro e as buscas são feitas no seu navegador.
       O site mede apenas acessos em conjunto (estatística agregada). Para pedir correção de um dado extraído incorretamente, use o botão
       <b>Sugestão ou erro</b>; o conteúdo oficial só pode ser alterado pela Imprensa Oficial.</p>
-    <p><b>Novidades:</b> veja <a href="https://github.com/janioadm-ai/diarios-rr/blob/main/CHANGELOG.md" target="_blank" rel="noopener">o que mudou no site</a> (última atualização em 10/12/2026).</p>
+    <p><b>Novidades:</b> veja <a href="https://github.com/janioadm-ai/diarios-rr/blob/main/CHANGELOG.md" target="_blank" rel="noopener">o que mudou no site</a> (última atualização em 31/12/2026).</p>
     <p class="autor">Criado por <a href="https://sites.google.com/view/marcioazevedo/in%C3%ADcio" target="_blank" rel="noopener"><b>Márcio Jânio Campos de Azevedo</b></a>,
       servidor público do Estado de Roraima desde 2002.</p>
     <p class="ia">Estruturação técnica e desenvolvimento com apoio do Claude (IA da Anthropic), a partir das especificações do autor.</p>
@@ -1265,18 +1271,23 @@ function eGuardarUrl(){
   const params = new URLSearchParams();
   for(const k of CAMPOS_E){ const el = $("#" + k); const val = el ? el.value.trim() : ""; if(val && val !== padrao(k)) params.set(k, val); }
   const qs = params.toString();
-  history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + (location.hash.startsWith("#norma-") ? location.hash : "#ementario"));
+  history.replaceState(null, "", location.pathname + (qs ? "?" + qs : "") + (location.hash.startsWith("#norma-") ? location.hash : E_CREDITOS ? "#creditos" : "#ementario"));
 }
 const REVERSO = {"Altera":"Alterado(a) por","Revoga":"Revogado(a) por","Regulamenta":"Regulamentado(a) por",
   "Prorroga":"Prorrogado(a) por","Suspende":"Suspenso(a) por","Consolida":"Consolidado(a) por",
   "Complementa":"Complementado(a) por","Torna sem efeito":"Tornado(a) sem efeito por","Convalida":"Convalidado(a) por",
   "Ratifica":"Ratificado(a) por","Cita":"Citado(a) por"};
 const eDb = async () => (await banco("ementario")).db;
+const TIPO_CREDITO = "Decreto orçamentário (créditos)";
+let E_CREDITOS = false;  // aba "Créditos orçamentários" aberta
 
 function eFiltros(){
   const w = [], p = [];
   const v = id => $("#" + id).value.trim();
-  if(v("e-tipo")){ w.push("n.tipo = ?"); p.push(v("e-tipo")); }
+  // as duas abas usam o mesmo banco: "Créditos orçamentários" só os decretos de crédito; o ementário, todo o resto
+  if(E_CREDITOS){ w.push("n.tipo = ?"); p.push(TIPO_CREDITO); }
+  else if(v("e-tipo")){ w.push("n.tipo = ?"); p.push(v("e-tipo")); }
+  else { w.push("n.tipo <> ?"); p.push(TIPO_CREDITO); }
   const num = v("e-numero").replace(/\D/g, "");
   if(num){ w.push("n.numero_base = ?"); p.push(+num); }
   if(v("e-ano")){ w.push("n.ano = ?"); p.push(+v("e-ano")); }
@@ -1313,8 +1324,9 @@ async function ePesquisar(ev){
     const [sql, par] = eSql(f, "COUNT(*) AS n");
     const [{n}] = await db.query(sql, par);
     eEstado.total = n;
-    $("#e-total").textContent = n ? `Pesquisa concluída com sucesso! Foram encontradas ${n.toLocaleString("pt-BR")} norma${n > 1 ? "s" : ""}.`
-                                  : "Nenhuma norma encontrada com esses filtros.";
+    const nome = E_CREDITOS ? ["decreto de crédito", "decretos de crédito", "Nenhum decreto de crédito encontrado"] : ["norma", "normas", "Nenhuma norma encontrada"];
+    $("#e-total").textContent = n ? `Pesquisa concluída com sucesso! Foi encontrad${E_CREDITOS ? "o" : "a"}${n > 1 ? "s" : ""} ${n.toLocaleString("pt-BR")} ${n > 1 ? nome[1] : nome[0]}.`.replace("Foi encontrados", "Foram encontrados").replace("Foi encontradas", "Foram encontradas")
+                                  : nome[2] + " com esses filtros.";
     $("#e-csv").hidden = !n;
     if(n) await eMais();
   }catch(e){
@@ -1451,7 +1463,7 @@ async function eAbrirNorma(id){
   history.replaceState(null, "", "#norma-" + r.id);
 }
 function fecharPainel(){
-  const p = $("#painel"); if(p){ p.remove(); if(location.hash.startsWith("#norma-")) history.replaceState(null, "", "#ementario"); }
+  const p = $("#painel"); if(p){ p.remove(); if(location.hash.startsWith("#norma-")) history.replaceState(null, "", E_CREDITOS ? "#creditos" : "#ementario"); }
 }
 document.addEventListener("keydown", e => { if(e.key === "Escape") fecharPainel(); });
 document.addEventListener("click", e => {
@@ -1471,7 +1483,7 @@ async function eCsv(){
       dataBR(r.data_pub), r.pagina, `${r.url_original}#page=${r.pagina}`].map(c).join(";"));
     const blob = new Blob(["\ufeff" + [cab.map(c).join(";"), ...corpo].join("\r\n")], {type: "text/csv;charset=utf-8"});
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob); a.download = "ementario-consulte-o-doe.csv";
+    a.href = URL.createObjectURL(blob); a.download = E_CREDITOS ? "creditos-orcamentarios-consulte-o-doe.csv" : "ementario-consulte-o-doe.csv";
     document.body.appendChild(a); a.click(); a.remove();
   }catch(e){ console.error(e); }
   btn.textContent = "Exportar planilha (CSV)";
@@ -1481,7 +1493,7 @@ async function iniciarEmentario(){
   if(EM) return;
   try{ EM = await fetch("ementario.json", {cache: "no-store"}).then(r => r.json()); }
   catch{ $("#e-total").textContent = "O ementário ainda está sendo montado. Volte mais tarde."; return; }
-  $("#e-tipo").insertAdjacentHTML("beforeend", EM.tipos.map(t => `<option>${esc(t)}</option>`).join(""));
+  $("#e-tipo").insertAdjacentHTML("beforeend", EM.tipos.filter(t => t !== TIPO_CREDITO).map(t => `<option>${esc(t)}</option>`).join(""));
   $("#e-ano").insertAdjacentHTML("beforeend", EM.anos.map(a => `<option>${a}</option>`).join(""));
   const cl = await fetch("classificacao.json").then(r => r.json());
   Object.keys(cl.orgaos || {}).sort((a,b) => a.localeCompare(b, "pt-BR")).forEach(o =>
@@ -1489,20 +1501,31 @@ async function iniciarEmentario(){
   // filtros vindos do link (as listas já estão preenchidas neste ponto)
   const u = new URLSearchParams(location.search);
   for(const k of CAMPOS_E) if(u.get(k) && $("#" + k)) $("#" + k).value = u.get(k);
-  ePesquisar();
 }
 
 function mostrarAba(){
   const h = location.hash;
-  const aba = h.startsWith("#ementario") || h.startsWith("#norma-") ? "ementario" : h === "#download" ? "download" : h === "#extrato" || h === "#dossie" ? "extrato" : "pesquisa";
-  const em = aba === "ementario";
-  for(const a of ["pesquisa", "ementario", "extrato", "download"]) $("#aba-" + a).hidden = a !== aba;
-  document.querySelectorAll(".abas a").forEach(a => a.classList.toggle("ativa", a.dataset.aba === aba));
+  const aba = h.startsWith("#ementario") || h.startsWith("#norma-") ? "ementario" : h.startsWith("#creditos") ? "creditos" : h === "#download" ? "download" : h === "#extrato" || h === "#dossie" ? "extrato" : "pesquisa";
+  const em = aba === "ementario" || aba === "creditos";
+  const trocou = em && (aba === "creditos") !== E_CREDITOS;
+  if(!h.startsWith("#norma-")) E_CREDITOS = aba === "creditos";
+  for(const a of ["pesquisa", "ementario", "extrato", "download"]) $("#aba-" + a).hidden = a !== (em ? "ementario" : aba);
+  document.querySelectorAll(".abas a").forEach(a => a.classList.toggle("ativa", a.dataset.aba === (h.startsWith("#norma-") && E_CREDITOS ? "creditos" : aba)));
+  $("#e-tipo-rot").hidden = E_CREDITOS;
+  $("#aba-ementario").setAttribute("aria-label", E_CREDITOS ? "Créditos orçamentários" : "Ementário de normas");
+  $("#e-nota").hidden = E_CREDITOS;
+  $("#e-nota-cred").hidden = !E_CREDITOS;
+  $("#e-ementa").placeholder = E_CREDITOS ? "ex.: crédito especial, Instituto de Desporto, Fundo Estadual de Saúde" : "ex.: regime de adiantamento, ICMS, encerramento do exercício";
   document.querySelector(".abas").classList.toggle("em-ementario", em);
   document.querySelector(".abas").classList.toggle("em-download", aba === "download");
   if(aba === "extrato") iniciarExtrato();
   if(em){
-    iniciarEmentario().then(() => { eGuardarUrl(); const m = location.hash.match(/^#norma-(\d+)/); if(m) eAbrirNorma(m[1]); });
+    const primeira = !EM;
+    if(trocou){ $("#e-form").reset(); }
+    iniciarEmentario().then(() => {
+      if(primeira || trocou) ePesquisar();
+      eGuardarUrl(); const m = location.hash.match(/^#norma-(\d+)/); if(m) eAbrirNorma(m[1]);
+    });
   }
 }
 window.addEventListener("hashchange", mostrarAba);

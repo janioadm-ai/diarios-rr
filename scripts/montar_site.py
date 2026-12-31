@@ -19,6 +19,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 from atos import EMENTARIO, ROTINAS, TAXONOMIA, recriar_atos  # noqa: E402
 import ementario  # noqa: E402
+import numeracao as numeracao_mod  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parent.parent
 PEDACO = 2 * 1024 * 1024  # 2 MB por arquivo: se o servidor ignorar o Range, o custo é pequeno
@@ -117,10 +118,21 @@ def main():
     anos = []
     usado_mb = 0.0
     fora = []
-    numeracao = {"faixas": [], "lacunas": []}  # conferência da numeração (decretos -E/-P, leis, LCs) por ano
+    # conferência da numeração (decretos -E/-P, leis, LCs), com o acervo inteiro de uma vez: um decreto de dezembro
+    # publicado em janeiro conta no ano certo, e um erro de digitação no diário não cria lacunas falsas
+    bancos = sorted(Path(a.bancos).rglob("doe-*.sqlite"), key=lambda b: b.stem, reverse=True)
+    linhas_num, datas_ed = [], []
+    for b in bancos:
+        with sqlite3.connect(b) as c0:
+            if c0.execute("SELECT 1 FROM sqlite_master WHERE name='atos'").fetchone():
+                ls, ds = numeracao_mod.coletar(c0)
+                linhas_num += ls
+                datas_ed += ds
+    numeracao = numeracao_mod.calcular(linhas_num, datas_ed)
+    alvos = [x for x in numeracao["lacunas"] if x["situacao"] == "nao_localizado" and x["serie"] != "P"]
     normas = []  # ementário (todas as normas, de todos os anos, mesmo os que ficarem fora por limite)
     # do ano mais recente para o mais antigo: se houver limite, ficam os mais recentes
-    for banco in sorted(Path(a.bancos).rglob("doe-*.sqlite"), key=lambda b: b.stem, reverse=True):
+    for banco in bancos:
         ano = banco.stem.split("-")[1]
         con = sqlite3.connect(banco)
         ed, pg, d1, d2, ocr = con.execute(
@@ -148,14 +160,14 @@ def main():
         banco = tmp
         normas += ementario.coletar(banco)
         with sqlite3.connect(banco) as c3:
+            # citações dos números não localizados (ex.: "alterado pelo Decreto nº 24.705-E"): prova de que o ato
+            # existe e pista de data e assunto. Procura no ano do ato e nos dois seguintes.
+            numeracao_mod.citacoes(c3, [x for x in alvos if x["ano"] <= int(ano) <= x["ano"] + 2], max_por_ato=2)
             if c3.execute("SELECT 1 FROM sqlite_master WHERE name='lacunas'").fetchone():
-                numeracao["lacunas"] += [dict(zip(("familia", "sufixo", "numero", "ano", "situacao", "data", "pagina"), r))
-                                         for r in c3.execute("SELECT * FROM lacunas ORDER BY familia, sufixo, numero")]
-            from atos import _sequencias
-            if c3.execute("SELECT 1 FROM pragma_table_info('atos') WHERE name='numero_norm'").fetchone():
-                for (fam, suf), nums in _sequencias(c3).items():
-                    numeracao["faixas"].append({"ano": int(ano), "familia": fam, "sufixo": suf,
-                                                "primeiro": nums[0], "ultimo": nums[-1], "encontrados": len(nums)})
+                rec = {(r[0], r[1], r[2]) for r in c3.execute(
+                    "SELECT familia, sufixo, numero FROM lacunas WHERE situacao='recuperado'")}
+                numeracao.setdefault("recuperados", 0)
+                numeracao["recuperados"] += len(rec)
         mb = banco.stat().st_size / 1e6
         if a.limite_mb and usado_mb + mb > a.limite_mb:
             fora.append(int(ano))
@@ -179,9 +191,15 @@ def main():
          "anos": sorted({nm["ano"] for nm in normas}, reverse=True)}, ensure_ascii=False))
     print(f"Ementário: {n_normas} normas, {n_rel} relacionamentos ({n_rel_ok or 0} ligados), {tam_em/1e6:.0f} MB")
 
+    # no arquivo público vai só onde a citação está (DOE, data, página), sem o trecho: ele pode ter nomes de pessoas
+    for x in numeracao["lacunas"]:
+        for ci in x.get("citacoes", []):
+            ci.pop("trecho", None)
     (saida / "numeracao.json").write_text(json.dumps(numeracao, ensure_ascii=False))
-    nl = sum(1 for x in numeracao["lacunas"] if x["situacao"] == "nao_localizado")
-    print(f"Numeração: {len(numeracao['faixas'])} faixas; {nl} números não localizados nos diários")
+    from collections import Counter
+    cont = Counter((x["serie"], x["situacao"]) for x in numeracao["lacunas"])
+    print(f"Numeração: {len(numeracao['faixas'])} faixas; recuperados pela releitura: {numeracao.get('recuperados', 0)}; "
+          + "; ".join(f"{s}/{t}: {n}" for (s, t), n in sorted(cont.items())))
     anos.sort(key=lambda x: -x["ano"])
     (saida / "anos.json").write_text(json.dumps(anos, ensure_ascii=False))
     (saida / "fora.json").write_text(json.dumps(sorted(fora)))
