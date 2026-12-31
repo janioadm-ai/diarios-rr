@@ -19,6 +19,8 @@ Como funciona
    - "sem_diarios": a data provável cai num período em que o acervo não tem diários;
    - "leitura_insuficiente": o ano tem leitura fraca (menos de 60% dos decretos -E reconhecidos, diários antigos
      escaneados). Listar cada número desses anos seria ruído;
+   - "fora_do_doe": consta de fonte oficial externa como publicada em outro veículo (ex.: lei promulgada pela
+     Assembleia e publicada no Diário da ALE), conforme config/publicacoes_externas.csv;
    - "nao_localizado": o acervo tem os diários do período e o ato não foi achado. Esta é a lista que vale procurar
      em outras fontes.
 5. Para cada número não localizado, o texto completo dos diários é varrido em busca de citações
@@ -94,7 +96,7 @@ def _cadeia(pontos):
     return out[::-1]
 
 
-def calcular(linhas, datas_edicoes, ano_min=1998, ano_max=None):
+def calcular(linhas, datas_edicoes, ano_min=1998, ano_max=None, externas=()):
     eds = sorted({d for d in map(_data, datas_edicoes) if d})
     ano_max = ano_max or (eds[-1].year if eds else date.today().year)
     anos_com_diarios = {e.year for e in eds}
@@ -107,6 +109,7 @@ def calcular(linhas, datas_edicoes, ano_min=1998, ano_max=None):
         marcos = [d1] + eds[i:j] + [d2]
         return max((b - a).days for a, b in zip(marcos, marcos[1:])) > BURACO_SEM_DIARIOS
 
+    fora = {(e["serie"], e["numero"]): e for e in externas}  # publicadas fora do DOE (config/publicacoes_externas.csv)
     faixas, lacunas = [], []
     for serie in SERIES:
         ls = [r for r in linhas if r[0] == serie]
@@ -156,20 +159,27 @@ def calcular(linhas, datas_edicoes, ano_min=1998, ano_max=None):
                 cob = 1 - len(falta) / total
                 fraca = serie in ("E", "P") and cob < COBERTURA_MINIMA
                 anc_n = [n for _, n in cad]
-                cont = {"sem_diarios": 0, "leitura_insuficiente": 0, "nao_localizado": 0}
+                cont = {"sem_diarios": 0, "leitura_insuficiente": 0, "nao_localizado": 0, "fora_do_doe": 0}
                 for n in falta:
                     k = bisect.bisect_left(anc_n, n)
                     a = cad[max(k - 1, 0)][0]
                     b = cad[min(k, len(cad) - 1)][0]
-                    if sem_diarios(a, b):
+                    ext = fora.get((serie, n))
+                    if ext and ext["veiculo"] and ext["veiculo"].upper() != "DOE":
+                        sit = "fora_do_doe"  # ex.: lei promulgada pela Assembleia e publicada no Diário da ALE
+                    elif sem_diarios(a, b):
                         sit = "sem_diarios"
                     elif fraca:
                         sit = "leitura_insuficiente"
                     else:
                         sit = "nao_localizado"
                     cont[sit] += 1
-                    lacunas.append({"serie": serie, "numero": n, "ano": ano, "situacao": sit,
-                                    "entre": [min(a, b).isoformat(), max(a, b).isoformat()]})
+                    lac = {"serie": serie, "numero": n, "ano": ano, "situacao": sit,
+                           "entre": [min(a, b).isoformat(), max(a, b).isoformat()]}
+                    if ext:
+                        lac["fonte_externa"] = {k: ext[k] for k in ("veiculo", "data_publicacao", "pagina", "link",
+                                                                    "observacao")}
+                    lacunas.append(lac)
                 faixas.append({"serie": serie, "ano": ano, "primeiro": lo, "ultimo": hi,
                                "encontrados": total - len(falta), "cobertura": round(cob * 100, 1), **cont})
     return {"faixas": faixas, "lacunas": lacunas}

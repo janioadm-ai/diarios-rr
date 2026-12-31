@@ -20,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from atos import EMENTARIO, ROTINAS, TAXONOMIA, recriar_atos  # noqa: E402
 import ementario  # noqa: E402
 import numeracao as numeracao_mod  # noqa: E402
+import externas  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parent.parent
 PEDACO = 2 * 1024 * 1024  # 2 MB por arquivo: se o servidor ignorar o Range, o custo é pequeno
@@ -128,7 +129,8 @@ def main():
                 ls, ds = numeracao_mod.coletar(c0)
                 linhas_num += ls
                 datas_ed += ds
-    numeracao = numeracao_mod.calcular(linhas_num, datas_ed)
+    fora_doe = externas.ler()  # leis publicadas fora do DOE (ex.: Diário da ALE), de config/publicacoes_externas.csv
+    numeracao = numeracao_mod.calcular(linhas_num, datas_ed, externas=fora_doe)
     alvos = [x for x in numeracao["lacunas"] if x["situacao"] == "nao_localizado" and x["serie"] != "P"]
     normas = []  # ementário (todas as normas, de todos os anos, mesmo os que ficarem fora por limite)
     # do ano mais recente para o mais antigo: se houver limite, ficam os mais recentes
@@ -182,6 +184,10 @@ def main():
         print(f"{ano}: {ed} edições, {pg} páginas, {n_atos} atos, {tamanho/1e6:.0f} MB em {n} pedaço(s)")
 
     # ementário de normas: um banco só, com todas as normas em ordem cronológica
+    # leis que não estão no acervo do DOE, mas constam de fonte oficial externa: entram no ementário com o veículo
+    chaves = {({"Lei ordinária": "lei", "Lei complementar": "lc"}.get(nm["tipo"]), nm["numero_base"], nm["ano"])
+              for nm in normas}
+    normas += externas.como_normas(fora_doe, chaves)
     arq_em = Path(tempfile.mkdtemp()) / "ementario.sqlite"
     n_normas, (n_rel, n_rel_ok) = ementario.gravar(normas, arq_em)
     tam_em, _ = publicar_banco(arq_em, saida, "ementario")

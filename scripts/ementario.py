@@ -34,7 +34,9 @@ CREATE TABLE normas (
     ano INTEGER, tipo TEXT, titulo TEXT, numero TEXT, numero_base INTEGER,
     data_ato TEXT, data_pub TEXT, ementa TEXT, orgao TEXT,
     edicao TEXT, pagina INTEGER, url_original TEXT, url_copia TEXT,
-    republicacoes TEXT           -- JSON: outras publicações do mesmo ato (republicação, retificação)
+    republicacoes TEXT,          -- JSON: outras publicações do mesmo ato (republicação, retificação)
+    veiculo TEXT,                -- só para atos publicados FORA do DOE (ex.: "Diário da ALE"); NULL = DOE
+    observacao TEXT              -- ex.: "Promulgada pelo Presidente da ALE após veto rejeitado"
 );
 CREATE INDEX ix_n_tipo ON normas(tipo, id);
 CREATE INDEX ix_n_numero ON normas(numero_base);
@@ -171,10 +173,11 @@ def gravar(linhas, destino):
     indice = {}  # (família, número, ano) -> id ; (família, número) -> [ids]
     for i, l in enumerate(linhas, 1):
         l["id"] = i
-        out.execute("INSERT INTO normas VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        out.execute("INSERT INTO normas VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (i, l["ano"], l["tipo"], l["titulo"], l["numero"], l["numero_base"], l["data_ato"],
                      l["data_pub"], l["ementa"], l["orgao"], l["edicao"], l["pagina"], l["url_original"],
-                     l["url_copia"], json.dumps(l["repub"], ensure_ascii=False) if l.get("repub") else None))
+                     l["url_copia"], json.dumps(l["repub"], ensure_ascii=False) if l.get("repub") else None,
+                     l.get("veiculo"), l.get("observacao")))
         out.execute("INSERT INTO textos VALUES (?,?)", (i, l["texto"]))
         fam = FAMILIA.get(NOME_TIPO.get(l["tipo"], ""))
         if fam and l["numero_base"] is not None:
