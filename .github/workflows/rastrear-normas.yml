@@ -1,0 +1,61 @@
+name: Pesquisa diária de normas (Rastreador)
+
+# Cruza o SAPL, o Diário da ALE, a Imprensa Oficial e a SEFAZ com as lacunas do numeracao.json publicado e entrega
+# o resultado como artefato para revisão. Não altera o ementário, não publica e não grava nada no repositório.
+# Atenção: o repositório é público; o artefato (7 dias) fica visível a quem tem conta no GitHub.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 10 * * *'   # 06h37 em Boa Vista
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pesquisa-normas-rr
+  cancel-in-progress: false
+
+jobs:
+  pesquisa:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Instalar leitura de PDF e OCR em português
+        run: |
+          python -m pip install -r rastreador/requirements.txt
+          sudo apt-get update -qq
+          sudo apt-get install -y tesseract-ocr-por
+      - name: Restaurar índices e cópias recentes
+        uses: actions/cache/restore@v4
+        with:
+          path: arquivo-rr
+          key: normas-rr-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            normas-rr-v1-
+      - name: Semente do catálogo do SAPL (a API da ALE recusa os servidores do GitHub)
+        run: |
+          mkdir -p arquivo-rr
+          [ -f arquivo-rr/sapl.json ] || cp rastreador/semente/sapl.json arquivo-rr/sapl.json
+      - name: Cruzar as fontes
+        run: python rastreador/atualizar.py --limite 110 --ocr 2
+      - name: Conferir o resultado
+        run: python rastreador/testes.py
+      - name: Guardar índices temporários para a próxima pesquisa
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: arquivo-rr
+          key: normas-rr-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Entregar dados para revisão, sem atualizar o ementário
+        uses: actions/upload-artifact@v4
+        with:
+          name: pesquisa-normas-rr
+          path: resultado-rr/
+          retention-days: 7
+          if-no-files-found: error
