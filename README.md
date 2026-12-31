@@ -114,6 +114,17 @@ Edite `config/classificacao.json` direto no GitHub (ícone de lápis). Cada rót
 
 > Nomes de arquivo não aceitam `/`, por isso a data no nome usa hífen (`27-03-2019`). Dentro do PDF anual, o sumário usa `27/03/2019`.
 
+### Como a busca funciona por dentro
+
+O site não tem servidor de banco de dados. O navegador de quem pesquisa lê, pela internet, só os trechos necessários do
+banco de cada ano. Três peças cuidam disso:
+
+- `scripts/montar_site.py` divide cada banco em pedaços de 512 KB e publica no Cloudflare Pages (limite: 20.000 arquivos
+  por site; hoje são uns 8.900).
+- `scripts/indices_site.py` grava, ao lado de cada banco, os arquivos `quente-*` (o "sumário" do banco) e `fichas-*`
+  (data, órgão, tipo etc. de cada página e ato), que evitam centenas de idas e voltas ao servidor.
+- `site/motor.js` usa esses arquivos para pedir de uma vez tudo o que a pesquisa precisa.
+
 ## 6. Limitações conhecidas
 
 - Os filtros de órgão, área, categoria e tipo são **estimativas por menção**: a página cita o termo. Não substituem a leitura.

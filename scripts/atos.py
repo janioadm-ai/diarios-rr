@@ -767,16 +767,28 @@ class Extrator:
         return atos
 
 
-def _inserir(con, ed_id, data, a):
-    cur = con.execute(
-        "INSERT INTO atos(data,data_ato,especie,tipo,rotina,orgao,edicao_id,pagina,meta_id,cabecalho,ementa,"
-        "numero,numero_base,numero_norm) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-        (data, a["data_ato"], a["especie"], a["tipo"], a["rotina"], a["orgao"], ed_id, a["pagina"],
-         a["meta_id"], a["cabecalho"], a["ementa"], a["numero"], a["numero_base"], a["numero_norm"]))
-    if a["texto"]:
-        con.execute("INSERT INTO atos_texto(id, texto) VALUES(?,?)", (cur.lastrowid, a["texto"]))
-    con.execute("INSERT INTO atos_busca(rowid,cabecalho,ementa,corpo) VALUES(?,?,?,?)",
-                (cur.lastrowid, a["cabecalho"], a["ementa"], a["corpo"]))
+ATOS_POR_EDICAO = 10_000
+
+
+def _inserir_edicao(con, ed_id, data, atos):
+    """Grava os atos de uma edição. O id do ato é (posição da edição no ano, por data) x 10.000 + ordem na edição.
+
+    A busca do site mostra os atos por id, supondo a ordem de data. Com id corrido, uma edição relida depois
+    (conferir_numeracao) ia para o fim da fila: os atos de maio apareciam antes dos de dezembro, e o filtro de período
+    trazia atos de fora dele (31/12/2026)."""
+    posicao = con.execute("SELECT COUNT(*) FROM edicoes WHERE (data, id) <= (?, ?)", (data, ed_id)).fetchone()[0]
+    if len(atos) >= ATOS_POR_EDICAO:
+        raise ValueError(f"edição de {data} com {len(atos)} atos: aumente ATOS_POR_EDICAO")
+    for ident, a in enumerate(atos, posicao * ATOS_POR_EDICAO + 1):
+        con.execute(
+            "INSERT INTO atos(id,data,data_ato,especie,tipo,rotina,orgao,edicao_id,pagina,meta_id,cabecalho,ementa,"
+            "numero,numero_base,numero_norm) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (ident, data, a["data_ato"], a["especie"], a["tipo"], a["rotina"], a["orgao"], ed_id, a["pagina"],
+             a["meta_id"], a["cabecalho"], a["ementa"], a["numero"], a["numero_base"], a["numero_norm"]))
+        if a["texto"]:
+            con.execute("INSERT INTO atos_texto(id, texto) VALUES(?,?)", (ident, a["texto"]))
+        con.execute("INSERT INTO atos_busca(rowid,cabecalho,ementa,corpo) VALUES(?,?,?,?)",
+                    (ident, a["cabecalho"], a["ementa"], a["corpo"]))
 
 
 def _paginas(con, ed_id):
@@ -860,8 +872,7 @@ def conferir_numeracao(con, ex, ano):
                         (aid, a["cabecalho"], a["ementa"], a["corpo"]))
         con.execute("DELETE FROM atos_texto WHERE id IN (SELECT id FROM atos WHERE edicao_id=?)", (ed_id,))
         con.execute("DELETE FROM atos WHERE edicao_id=?", (ed_id,))
-        for a in novos:
-            _inserir(con, ed_id, data, a)
+        _inserir_edicao(con, ed_id, data, novos)
         recuperados += len(ganho)
     # o que continua faltando (e o que foi recuperado) fica registrado
     falta_depois = _lacunas(_sequencias(con))
@@ -881,11 +892,15 @@ def conferir_numeracao(con, ex, ano):
 
 def recriar_atos(caminho):
     con = sqlite3.connect(caminho)
+    # Em ~900 páginas (2013 em diante), travessões e aspas do PDF viraram um caractere nulo, e o navegador cortava o texto
+    # ali. Vira espaço: não inventa o sinal, e o índice de palavras não muda (os dois separam palavras do mesmo jeito).
+    # (o replace() do SQLite não aceita o caractere nulo; por isso a troca é feita aqui)
+    for ident, texto in con.execute("SELECT id, texto FROM conteudo WHERE instr(texto, char(0))").fetchall():
+        con.execute("UPDATE conteudo SET texto = ? WHERE id = ?", (texto.replace("\0", " "), ident))
     con.executescript(ESQUEMA_ATOS)
     ex = Extrator()
     for ed_id, data in con.execute("SELECT id, data FROM edicoes ORDER BY data, id").fetchall():
-        for a in ex.extrair_edicao(_paginas(con, ed_id), data):
-            _inserir(con, ed_id, data, a)
+        _inserir_edicao(con, ed_id, data, ex.extrair_edicao(_paginas(con, ed_id), data))
     ano = int(re.search(r"(\d{4})", Path(caminho).stem).group(1)) if re.search(r"(\d{4})", Path(caminho).stem) else 0
     rec, nao = conferir_numeracao(con, ex, ano)
     total = con.execute("SELECT COUNT(*) FROM atos").fetchone()[0]
