@@ -55,7 +55,7 @@ def etapas(c, origem, limite, ocr_pag, offline):
         done = set()
 
         def fila(g, p, u, refazer=False):
-            if p in done or not u:
+            if p in done or not u or suspenso(u):
                 return
             done.add(p)
             if not (c.p / p).exists() or refazer:

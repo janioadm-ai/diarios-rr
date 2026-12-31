@@ -9,6 +9,12 @@ ou o e-mail marcio.janio.campos.azevedo@gmail.com.
 ---
 
 ## 31/12/2026
+- **Mais 62 leis publicadas no Diário da Assembleia** entraram no Ementário: 26 que aguardavam conferência manual e 36
+  que o robô não tinha localizado, em parte porque a ficha do SAPL traz a data de publicação errada ou não informa o
+  veículo. Agora são 363, cada uma conferida no PDF do Diário da ALE, e as leis estaduais (ordinárias e complementares)
+  sem publicação localizada caíram de 232 para 170.
+- **Correção na Lei nº 1.644/2022:** a observação dizia que ela foi promulgada pelo 1º Vice-Presidente da Assembleia.
+  No Diário da ALE, quem assina é o Presidente.
 - **Pesquisa muito mais rápida:** o site passou a pedir ao servidor, de uma vez, só o que cada busca precisa. Antes eram
   centenas de pedidos em fila: uma busca rara, em todos os anos, levava de 45 a 57 segundos e baixava cerca de 300 MB.
   Vale para a Pesquisa geral, o Extrato, o Ementário e os Créditos orçamentários.
@@ -51,7 +57,8 @@ ou o e-mail marcio.janio.campos.azevedo@gmail.com.
   e onde foi citado. Gabarito de normas ampliado para 10 casos reais. Teste de leitura do sistema da Assembleia
   Legislativa (SAPL) para conferir as leis. A leitura dos bancos passou para `site/motor.js`, com os arquivos auxiliares
   de `scripts/indices_site.py`; os pedaços dos bancos caíram de 2 MB para 512 KB e agora ficam guardados no navegador
-  (a regra de cache anterior era inválida e o Cloudflare a ignorava).
+  (a regra de cache anterior era inválida e o Cloudflare a ignorava). A pesquisa diária de normas não consulta mais o
+  SAPL até a Assembleia autorizar o acesso automatizado: usa a cópia das fichas de 31/12/2026.
 
 ## 30/12/2026
 - **Ementário de normas** completo: o Decreto nº 23.267-E/2017 (diárias) e outras normas que eram tratadas como

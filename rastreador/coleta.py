@@ -11,6 +11,11 @@ ALE = "https://diarios.al.rr.leg.br/api/v1/portal/diarios"
 DOE = "https://www.imprensaoficial.rr.gov.br"
 SF = "https://sefaz.rr.gov.br/downloads/legislacao?dir=02%20-%20LEGISLACAO%20ESTADUAL%2F07%20-%20DECRETOS"
 CAT = SAPL + "/api/norma/normajuridica/?format=json&get_all=True"
+# Consultas ao SAPL suspensas até a Assembleia autorizar o acesso automatizado (a API recusa os servidores do
+# GitHub com erro 403). Enquanto isso, vale a cópia guardada em semente/sapl.json. Para religar depois da
+# autorização, use CONSULTAR_SAPL=sim (no GitHub, em .github/workflows/rastrear-normas.yml) e ajuste a
+# frequência e o intervalo ao que a Casa definir.
+CONSULTAR_SAPL = os.environ.get("CONSULTAR_SAPL", "nao").strip().lower() == "sim"
 HOSTS = {
     "sapl.al.rr.leg.br",
     "al.rr.leg.br",
@@ -34,9 +39,17 @@ def seguro(url):
     )
 
 
+def suspenso(url):
+    """Verdadeiro para os endereços do SAPL enquanto as consultas a ele estiverem suspensas."""
+    return (
+        not CONSULTAR_SAPL
+        and urllib.parse.urlparse(url).hostname == urllib.parse.urlparse(SAPL).hostname
+    )
+
+
 class Redirecionar(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if not seguro(newurl):
+        if not seguro(newurl) or suspenso(newurl):
             raise ValueError("Redirecionamento não previsto")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
@@ -129,6 +142,8 @@ class Coleta:
             return arq
         if not url or not seguro(url):
             return None
+        if suspenso(url):
+            return arq if arq.exists() else None
         host = urllib.parse.urlparse(url).hostname
         with self.global_lock:
             if self.n >= self.limite:
