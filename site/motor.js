@@ -63,8 +63,9 @@ self.MOTOR = (() => {
     }
     // Resposta do servidor: 206 = só a faixa pedida; 200 = o pedaço inteiro (o Cloudflare faz isso na 1ª vez que alguém
     // pede aquele pedaço) e então aproveitamos tudo. Tamanho diferente do esperado = o site foi publicado de novo.
-    receber(n, de, status, buf){
-      const inicio = n * this.porPedaco;
+    receber(n, de, status, buf, faixa){
+      const inicio = n * this.porPedaco, total = +(faixa || "").split("/")[1] || 0;  // faixa: "bytes 0-4095/524288"
+      if(status === 206 && total && total !== this.tamanhoPedaco(n)) throw new Desatualizado();
       if(status === 206) this.guardar(de, buf);
       else if(status === 200 && buf.byteLength === this.tamanhoPedaco(n)) this.guardar(inicio, buf);
       else if(status === 200 || status === 404) throw new Desatualizado();
@@ -88,7 +89,7 @@ self.MOTOR = (() => {
       x.setRequestHeader("Range", `bytes=${de * PAG - base}-${Math.min((ate + 1) * PAG, this.total) - 1 - base}`);
       x.responseType = "arraybuffer";
       x.send(null);
-      this.receber(n, de, x.status, x.response);
+      this.receber(n, de, x.status, x.response, x.getResponseHeader("Content-Range"));
       uso.avulsos++; uso.espera += performance.now() - t;
     }
     pagina(p){                      // p: 0 = primeira
@@ -107,7 +108,7 @@ self.MOTOR = (() => {
     async faixa(n, de, ate){
       const base = n * this.porPedaco * PAG;
       const r = await fetch(this.url(n), {headers: {Range: `bytes=${de * PAG - base}-${Math.min((ate + 1) * PAG, this.total) - 1 - base}`}});
-      this.receber(n, de, r.status, await r.arrayBuffer());
+      this.receber(n, de, r.status, await r.arrayBuffer(), r.headers.get("Content-Range"));
     }
     // Pede de uma vez todas as páginas da lista que ainda não estão na memória
     async aquecer(lista){
