@@ -4,12 +4,16 @@ Arquivo: config/publicacoes_externas.csv (abre no Excel; separador ";"; uma linh
   tipo            "Lei ordinária" ou "Lei complementar"
   numero, ano     número sem pontos (2171) e ano da lei
   data_ato        data da lei (AAAA-MM-DD)
-  assunto         resumo do assunto (não é a ementa oficial; a ementa fica na ficha do SAPL)
-  veiculo         onde foi publicada (ex.: "Diário da ALE"); vazio = a fonte não informa
+  ementa          ementa oficial (ficha do SAPL); arquivos antigos usam a coluna "assunto" (resumo)
+  veiculo         onde foi publicada (ex.: "Diário da ALE", "DOE"); vazio = a fonte não informa
+  edicao          número da edição do diário, se conhecido
   data_publicacao AAAA-MM-DD, se informada
-  pagina          se informada
-  link            ficha da norma no SAPL (ou outra fonte oficial)
-  observacao      ex.: "Promulgada pelo Presidente da ALE após veto rejeitado"
+  pagina          página impressa, se conhecida
+  link            prova da publicação: o PDF do diário na página (ou, sem ele, o texto integral no SAPL)
+  ficha           ficha da norma no SAPL
+  situacao        fora_do_doe | anterior_ao_acervo (antes de 1998) | publicacao_nao_informada
+  observacao      ex.: "Promulgada pelo Presidente da ALE após veto rejeitado", "Revogada pela Lei nº 499/2005"
+  fonte           de onde vieram os dados e como foram conferidos
 
 Por que existe: leis promulgadas pela Assembleia (veto rejeitado ou sanção tácita, Constituição Estadual,
 art. 43) saem no Diário da ALE e nunca aparecem nos diários do Executivo. Sem esta lista, elas ficariam como
@@ -43,6 +47,10 @@ def ler(caminho=ARQUIVO):
             r["ano"] = int(r["ano"])
             r["serie"] = SERIE[r["tipo"]]
             r["pagina"] = int(r["pagina"]) if r.get("pagina", "").isdigit() else None
+            r["ementa"] = r.get("ementa") or r.get("assunto", "")
+            r.setdefault("edicao", ""); r.setdefault("ficha", ""); r.setdefault("fonte", "")
+            if not r.get("situacao"):
+                r["situacao"] = "fora_do_doe" if r["veiculo"] else "publicacao_nao_informada"
             out.append(r)
     return out
 
@@ -59,7 +67,8 @@ def como_normas(externas, chaves_existentes):
         linhas.append({"ordem": (data_ref, e["ano"], 10**9 + e["numero"]), "ano": int(data_ref[:4]), "tipo": e["tipo"],
                        "titulo": _titulo(e["tipo"], numero, e["data_ato"], f"LEI Nº {numero}"), "numero": numero,
                        "numero_base": e["numero"], "data_ato": e["data_ato"], "data_pub": e["data_publicacao"],
-                       "ementa": e["assunto"], "orgao": "", "edicao": "", "pagina": e["pagina"],
-                       "url_original": e["link"], "url_copia": None, "texto": "",
-                       "veiculo": e["veiculo"] or "Publicação não informada", "observacao": e["observacao"]})
+                       "ementa": e["ementa"], "orgao": "", "edicao": e["edicao"], "pagina": e["pagina"],
+                       "url_original": e["link"] or e["ficha"], "url_copia": e["ficha"] or None, "texto": "",
+                       "veiculo": e["veiculo"] or "Publicação não informada", "observacao": e["observacao"],
+                       "situacao": e["situacao"]})
     return linhas

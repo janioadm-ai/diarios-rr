@@ -165,7 +165,8 @@ def calcular(linhas, datas_edicoes, ano_min=1998, ano_max=None, externas=()):
                     a = cad[max(k - 1, 0)][0]
                     b = cad[min(k, len(cad) - 1)][0]
                     ext = fora.get((serie, n))
-                    if ext and ext["veiculo"] and ext["veiculo"].upper() != "DOE":
+                    if ext and ext.get("situacao", "fora_do_doe") == "fora_do_doe" and ext["veiculo"] \
+                            and ext["veiculo"].upper() != "DOE":
                         sit = "fora_do_doe"  # ex.: lei promulgada pela Assembleia e publicada no Diário da ALE
                     elif sem_diarios(a, b):
                         sit = "sem_diarios"
@@ -177,8 +178,8 @@ def calcular(linhas, datas_edicoes, ano_min=1998, ano_max=None, externas=()):
                     lac = {"serie": serie, "numero": n, "ano": ano, "situacao": sit,
                            "entre": [min(a, b).isoformat(), max(a, b).isoformat()]}
                     if ext:
-                        lac["fonte_externa"] = {k: ext[k] for k in ("veiculo", "data_publicacao", "pagina", "link",
-                                                                    "observacao")}
+                        lac["fonte_externa"] = {k: ext.get(k) for k in ("veiculo", "edicao", "data_publicacao", "pagina",
+                                                                        "link", "ficha", "observacao")}
                     lacunas.append(lac)
                 faixas.append({"serie": serie, "ano": ano, "primeiro": lo, "ultimo": hi,
                                "encontrados": total - len(falta), "cobertura": round(cob * 100, 1), **cont})

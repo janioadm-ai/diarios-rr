@@ -9,6 +9,11 @@ ou o e-mail marcio.janio.campos.azevedo@gmail.com.
 ---
 
 ## 31/12/2026
+- **301 leis publicadas no Diário da Assembleia** entraram no Ementário, com a edição e a página do Diário da ALE (link
+  direto para a página do PDF), a ementa oficial e a ficha no SAPL. Cada uma foi conferida no PDF: cabeçalho, número,
+  data e corpo da lei. Leis com menção a veto ficaram de fora até conferência manual.
+- **Leis de 1991 a 1997** (204), anteriores ao acervo do Diário Oficial, entram no Ementário com os dados da ficha da
+  Assembleia (data, publicação, texto integral e observações como revogação).
 - **Busca pelo número do diário muito mais rápida:** com "Nº do diário" preenchido, o site consulta só o ano daquela
   edição. No teste com Órgão = IDJUV e diário nº 5315, o tempo caiu de mais de 2 minutos (313 MB baixados, 29 anos
   consultados) para menos de 1 segundo (1,8 MB, 1 ano).
