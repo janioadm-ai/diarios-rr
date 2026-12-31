@@ -44,7 +44,11 @@ ROTINAS = ["Férias", "Viagens, afastamentos e diárias", "Licenças e readapta�
 ESPECIE_DE = {t: g for g, ts in TAXONOMIA for t in ts}
 # Normas que entram no EMENTÁRIO (e guardam o texto integral)
 EMENTARIO = ["Lei ordinária", "Lei complementar", "Decreto regulamentar / normativo", "Decreto tributário / fiscal",
-             "Decreto de calamidade / emergência", "Portaria normativa", "Resolução", "Instrução normativa", "Deliberação"]
+             "Decreto de calamidade / emergência", "Decreto orçamentário (créditos)", "Decreto de imóveis / desapropriação",
+             "Decreto de ponto facultativo / feriado", "Portaria normativa", "Resolução", "Instrução normativa", "Deliberação"]
+VALIDAR = ["Lei ordinária", "Lei complementar", "Decreto regulamentar / normativo", "Decreto tributário / fiscal",
+           "Decreto de calamidade / emergência", "Portaria normativa", "Resolução", "Instrução normativa", "Deliberação"]
+LIMITE_TEXTO = {"Decreto orçamentário (créditos)": 6000}  # anexos de crédito são tabelas longas: guarda o começo
 RX_NUM_ATO = re.compile(r"N\s*[º°o.]*\s*\.?\s*:?\s*(?P<num>\d[\w./\-–]*(?:\s*[-–]\s*[A-Z]\b)?)", re.I)
 
 # ---------------------------------------------------------------- reconhecimento do cabeçalho
@@ -210,6 +214,7 @@ def _numero(cab):
     if not m:
         return None, None
     num = re.split(r",|\s+(?:DE|de|De)\s+\d", m.group("num"))[0].strip(" .,-–/")
+    num = re.sub(r"(?<=\d)\s*[-–]\s*([a-z])$", lambda x: "-" + x.group(1).upper(), num)  # "39.960-e" -> "39.960-E"
     base = re.match(r"\d[\d.]*", num)
     try:
         return num[:60], int(base.group(0).replace(".", "")) if base else None
@@ -245,7 +250,14 @@ def _texto_legivel(t):
     return t.strip()
 
 
+ESPACOS = str.maketrans({c: " " for c in "\u00a0\u2007\u202f\u2009\u200a\u2002\u2003\u2004\u2005\u2006\u2008\u205f\u3000"})
+RX_LARGURA_ZERO = re.compile(r"[\u200b\u200c\u200d\u2060\ufeff\u00ad]")
+
+
 def _limpar_pagina(t):
+    # o PDF da Imprensa usa espaços "não separáveis" no início das linhas ("\xa0DECRETO Nº..."): viram espaço comum,
+    # senão o cabeçalho do ato não é reconhecido (era a causa de decretos fora do ementário)
+    t = RX_LARGURA_ZERO.sub("", (t or "").translate(ESPACOS))
     t = RX_TOPO.sub("", t)
     return RX_RODAPE.sub("", t)
 
@@ -273,6 +285,37 @@ FORMULA = {"LEI": R(r"SANCIONO|PROMULGO|FACO SABER|ASSEMBLEIA LEGISLATIVA (?:DO 
 RX_ANO_NO_NUMERO = re.compile(r"^\s*N\S*\s*[\d.]+\s*(?:/\s*(\d{4}|\d{2})\b|,?\s+DE\s+(\d{4})\b)", re.I)
 CRIA_ORGAO = R(r"^(?:INSTITUI|CRIA|DEFINE|REGULAMENTA|ESTABELECE|DISPOE SOBRE A (?:INSTITUICAO|CRIACAO|REGULAMENTACAO))"
                r"(?!.*(?:NOMEACAO|MEMBRO|CESSAO|SUBSTITUICAO|DESIGNACAO|INDICACAO))")
+
+
+GERAL = R(r"DA OUTRAS PROVIDENCIAS|NO AMBITO D|AOS SERVIDORES|DOS SERVIDORES|SERVIDORES PUBLICOS|SERVIDOR PUBLICO|"
+          r"ADMINISTRACAO PUBLICA|ORGAOS E ENTIDADES|PODER EXECUTIVO|REGULAMENTA|\bNORMAS\b|PROCEDIMENTOS|CRITERIOS|"
+          r"REGIMENTO|REGULAMENTO|DIRETRIZES|POLITICA ESTADUAL|PROGRAMA ESTADUAL")
+# pessoa identificada = documento com número (não basta citar "nome, cargo" num formulário de requerimento)
+CONCRETO = R(r"\bCPF\b\W{0,6}[\dX*]|\d{3}\.\d{3}\.\d{3}-\d{2}|[*X]{3}\.\d{3}\.\d{3}|MATRICULA\W{0,6}(?:N\S{0,2}\W{0,3})?\d|"
+             r"\bRG\W{0,6}\d")
+
+
+REGULA = R(r"REGULAMENT|PROCEDIMENTOS?\b|CRITERIOS?\b|\bNORMAS\b|DIRETRIZ|DISCIPLINA|\bREGRAS\b|REGIMENTO")
+
+
+def efeito_geral(D, segmento):
+    """Norma de efeito geral e abstrato (vale para todos, cria regras): ementa normativa e genérica, texto com
+    vários artigos ou capítulos e SEM pessoas identificadas (nome/CPF/matrícula). Ex.: o Decreto nº 23.267-E/2017,
+    que 'dispõe sobre o pagamento de diárias aos servidores públicos estaduais', é norma, não rotina de diária."""
+    if not NORMATIVO_INICIO.search(D) or PESSOAL_DIRETO.search(D) or not GERAL.search(D):
+        return False
+    if PORT_COMISSAO.search(D) or (NAO_NORMATIVO.search(D) and not CRIA_ORGAO.search(D)):
+        return False  # composição de comissão, designação, nomeação...: efeito concreto
+    if PESSOAL_INICIO.search(D) and not REGULA.search(D):
+        return False  # "dispõe sobre a promoção de...", "declarar estáveis...": ato de pessoal, salvo se regulamenta
+    s = normalizar(segmento[:20000])
+    artigos = len(set(re.findall(r"\bART\.?\s*(\d{1,3})", s)))
+    if artigos < 3 and "CAPITULO" not in s:
+        return False
+    a1 = re.search(r"\bART\.?\s*1\S{0,2}\s*[-–.]?\s*(.{0,60})", s)
+    if a1 and re.match(r"(?:" + VERBOS_PESSOAL + r"|AUTORIZAR O AFASTAMENTO|CONCEDER)", a1.group(1)):
+        return False  # "Art. 1º Autorizar o afastamento do servidor...": efeito concreto, mesmo com ementa genérica
+    return not CONCRETO.search(s[:8000])
 
 
 def parece_ementa(t):
@@ -340,6 +383,8 @@ def classificar(especie, cab, ementa, segmento, tem_ementa):
             return "Decreto de ponto facultativo / feriado", ""
         if DEC_IMOVEL.search(D) and not PESSOAL_INICIO.search(D):
             return "Decreto de imóveis / desapropriação", ""
+        if efeito_geral(D, segmento):
+            return "Decreto regulamentar / normativo", ""
         rotina = _primeira_rotina(D)
         if suf == "P" or rotina or PESSOAL_INICIO.search(D):
             return "Decreto de pessoal", rotina
@@ -349,6 +394,8 @@ def classificar(especie, cab, ementa, segmento, tem_ementa):
             return "Decreto regulamentar / normativo", ""
         return "Outros decretos", ""
     if especie in ("PORTARIA", "PORT_CONJ"):
+        if especie == "PORTARIA" and tem_ementa and efeito_geral(D, segmento):
+            return "Portaria normativa", ""
         rotina = _primeira_rotina(D)
         if especie == "PORT_CONJ":
             return "Portaria conjunta", rotina
@@ -403,8 +450,16 @@ CREATE TABLE atos (
     cabecalho TEXT,
     ementa TEXT,
     numero TEXT,                 -- ex.: 41.610-E ; 274/DETRAN/PRESI/GAB
-    numero_base INTEGER          -- ex.: 41610 ; 274 (para busca por número)
+    numero_base INTEGER,         -- ex.: 41610 ; 274 (para busca por número)
+    numero_norm TEXT             -- ex.: 41610E ; 274 (forma única: '41.610-E', '41610-e'... = '41610E')
 );
+DROP TABLE IF EXISTS lacunas;
+CREATE TABLE lacunas (          -- conferência da numeração: números que faltaram na sequência do ano
+    familia TEXT, sufixo TEXT, numero INTEGER, ano INTEGER,
+    situacao TEXT,               -- 'recuperado' (achado no texto dos diários) | 'nao_localizado'
+    data TEXT, pagina INTEGER    -- onde foi achado
+);
+CREATE INDEX ix_atos_num ON atos(numero_norm);
 CREATE TABLE atos_texto (id INTEGER PRIMARY KEY, texto TEXT);   -- texto integral, só normas do ementário
 CREATE INDEX ix_atos_data ON atos(data, id);
 CREATE INDEX ix_atos_tipo ON atos(tipo, rotina, id);
@@ -415,6 +470,66 @@ CREATE VIRTUAL TABLE atos_busca USING fts5(
     cabecalho, ementa, corpo, content='', tokenize="unicode61 remove_diacritics 2"
 );
 """
+
+
+def numero_norm(numero):
+    """Forma única do número para busca: '23.267-E', '23267-e', '23.267 E' -> '23267E'; '274/DETRAN' -> '274'."""
+    m = re.match(r"\s*(\d[\d.]*)\s*(?:[-–]\s*([A-Za-z])\b)?", numero or "")
+    if not m:
+        return None
+    try:
+        return str(int(m.group(1).replace(".", ""))) + (m.group(2) or "").upper()
+    except ValueError:
+        return None
+
+
+FAMILIA_CAB = {"decreto": ("DECRETO", r"DECRETO"), "lei": ("LEI", r"LEI(?!\s+COMPLEMENTAR)"),
+               "lc": ("LEI_C", r"LEI\s+COMPLEMENTAR")}
+
+
+def _num_flex(n):
+    r"""41030 -> '41\.?\s?030' (aceita o ponto de milhar e quebras do PDF entre os grupos)."""
+    t = str(n)
+    grupos = []
+    while t:
+        grupos.insert(0, t[-3:])
+        t = t[:-3]
+    return r"\W{0,3}".join(grupos)
+
+
+class _Forcado:
+    """Imita o 'match' do cabeçalho para um ato recuperado pela conferência da numeração."""
+    def __init__(self, ini, fim, tipo, resto):
+        self._i, self._f, self._g = ini, fim, {"tipo": tipo, "resto": resto}
+
+    def start(self):
+        return self._i
+
+    def end(self):
+        return self._f
+
+    def group(self, k):
+        return self._g[k]
+
+
+def _cabecalhos_forcados(full, forcar):
+    """Acha o cabeçalho de um número que faltou: 'DECRETO' em MAIÚSCULAS, no início da linha ou logo após o fim de
+    outro trecho (ex.: '...código CRC 1A2B3C. DECRETO Nº 41.030-E, DE 2 DE JULHO DE 2026'), seguido da data em
+    maiúsculas. Citações no meio do texto ('nos termos do Decreto nº ...') ficam de fora."""
+    achados = []
+    for fam, n, suf in forcar:
+        especie, rx_tipo = FAMILIA_CAB[fam]
+        sufixo = (r"\s*[-–]\s*" + suf + r"\b") if suf else r"(?![\d.])"
+        rx = re.compile(r"(?:^|(?<=[.;:]\s)|(?<=[.;:]))[ \t]*(?P<tipo>" + rx_tipo + r")\s*N\s*[º°o.]*\s*\.?\s*:?\s*"
+                        + _num_flex(n) + sufixo + r"(?P<resto>[^\n]{0,300})", re.M | (re.I if False else 0))
+        for m in rx.finditer(full):
+            resto = m.group("resto")
+            if not re.match(r"\s*,?\s*(?:DE|De)?\s*\d{1,2}[º°o]?\s+(?:DE\s+)?[A-ZÇÃÉÊÍÓÔÚ]{3,}\s+DE\s+\d{4}", resto):
+                continue
+            num_txt = f"{n:,}".replace(",", ".") + (f"-{suf}" if suf else "")
+            achados.append((_Forcado(m.start("tipo"), m.end(), m.group("tipo"), f" Nº {num_txt}{resto}"), especie))
+            break
+    return achados
 
 
 class Extrator:
@@ -435,15 +550,17 @@ class Extrator:
         t = normalizar(texto)
         return [rot for rot, rx in self.rx_orgaos if rx.search(t)]
 
-    def extrair_edicao(self, paginas, data_edicao=None):
-        """paginas: [(meta_id, n_pagina, texto)] em ordem. A edição é lida como um texto corrido."""
+    def extrair_edicao(self, paginas, data_edicao=None, forcar=()):
+        """paginas: [(meta_id, n_pagina, texto)] em ordem. A edição é lida como um texto corrido.
+        forcar: números que faltam na sequência do ano [(família, número, sufixo)] e que a conferência achou
+        nesta edição; o cabeçalho é procurado com regra mais tolerante (ver _cabecalhos_forcados)."""
         partes, inicios, pos = [], [], 0
         for _, _, texto in paginas:
             t = _limpar_pagina(texto) + "\n"
             inicios.append(pos)
             partes.append(t)
             pos += len(t)
-        full = re.sub(r"[\u200b\u200c\u200d\u2060\ufeff]", "", "".join(partes))
+        full = "".join(partes)
 
         def pagina_de(p):
             i = bisect.bisect_right(inicios, p) - 1
@@ -470,9 +587,16 @@ class Extrator:
                     continue  # sem número = título solto, citação ou cabeçalho de tabela ("LEI Nº LEI Nº RD...")
                 so_cab = _separar_cabecalho(m.group("tipo"), resto)[0][len(m.group("tipo")):]
                 so_cab = RX_DATA_CAB.sub("", SEM_MINUSCULAS.sub("", so_cab))
+                so_cab = re.sub(r"(?<=\d)\s*[-–]\s*[a-z]\b", "", so_cab)  # sufixo minúsculo: "39.960-e"
                 if any(ch.islower() for ch in so_cab) or "(DOE" in resto:
                     continue  # citação no meio do texto ("DECRETO n° 617-P, de 29/04/2025 (DOE...)")
             cabs.append((m, especie))
+        if forcar:
+            ja = {mm.start() for mm, _ in cabs}
+            for m, especie in _cabecalhos_forcados(full, forcar):
+                if not any(abs(m.start() - x) <= 8 for x in ja):
+                    cabs.append((m, especie))
+            cabs.sort(key=lambda c: c[0].start())
 
         atos, secao, k = [], None, 0
         for i, (m, especie) in enumerate(cabs):
@@ -504,7 +628,8 @@ class Extrator:
                     corpo = depois[rv.end():] if rv else depois
                 ementa = _limpar(corpo, 300)
             tipo, rotina = classificar(especie, cab, ementa, segmento, tem_ementa)
-            if tipo in EMENTARIO and not rotina and not norma_valida(especie, cab, ementa, segmento, tem_ementa,
+            geral = especie in ("DECRETO", "PORTARIA") and tem_ementa and efeito_geral(normalizar(ementa), segmento)
+            if tipo in VALIDAR and not rotina and not geral and not norma_valida(especie, cab, ementa, segmento, tem_ementa,
                                                                      data_edicao):
                 if especie in ("LEI", "LEI_C"):
                     continue  # "LEI Nº 1030/2016" em título de tabela/anexo ou citação: não é lei publicada
@@ -537,7 +662,7 @@ class Extrator:
             meta_id, npag, _ = pagina_de(m.start())
             numero, numero_base = _numero(cab)
             atos.append({"especie": ESPECIE_DE[tipo], "tipo": tipo, "rotina": rotina,
-                         "numero": numero, "numero_base": numero_base,
+                         "numero": numero, "numero_base": numero_base, "numero_norm": numero_norm(numero),
                          "texto": "" if tipo in EMENTARIO and not rotina else None,
                          "cabecalho": cab[:200], "ementa": ementa, "corpo": None,
                          "data_ato": data_ato, "meta_id": meta_id, "pagina": npag,
@@ -552,30 +677,133 @@ class Extrator:
             segmento = (sobra + "\n" if sobra.strip() else "") + full[m.end():fim]
             a["corpo"] = segmento[:120000]
             if a["texto"] is not None:
-                a["texto"] = _texto_legivel(a["cabecalho"] + "\n" + segmento[:60000])
+                a["texto"] = _texto_legivel(a["cabecalho"] + "\n" + segmento[:LIMITE_TEXTO.get(a["tipo"], 60000)])
         return atos
+
+
+def _inserir(con, ed_id, data, a):
+    cur = con.execute(
+        "INSERT INTO atos(data,data_ato,especie,tipo,rotina,orgao,edicao_id,pagina,meta_id,cabecalho,ementa,"
+        "numero,numero_base,numero_norm) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (data, a["data_ato"], a["especie"], a["tipo"], a["rotina"], a["orgao"], ed_id, a["pagina"],
+         a["meta_id"], a["cabecalho"], a["ementa"], a["numero"], a["numero_base"], a["numero_norm"]))
+    if a["texto"]:
+        con.execute("INSERT INTO atos_texto(id, texto) VALUES(?,?)", (cur.lastrowid, a["texto"]))
+    con.execute("INSERT INTO atos_busca(rowid,cabecalho,ementa,corpo) VALUES(?,?,?,?)",
+                (cur.lastrowid, a["cabecalho"], a["ementa"], a["corpo"]))
+
+
+def _paginas(con, ed_id):
+    return con.execute("SELECT m.id, m.pagina, c.texto FROM meta m JOIN conteudo c ON c.id = m.id "
+                       "WHERE m.edicao_id = ? ORDER BY m.pagina", (ed_id,)).fetchall()
+
+
+# famílias com numeração sequencial no ano: (família, sufixo, salto máximo dentro da mesma sequência)
+SEQUENCIAS = [("decreto", "E", 400), ("decreto", "P", 300), ("lei", "", 60), ("lc", "", 30)]
+
+
+def _sequencias(con):
+    """Números aceitos por família, só da sequência principal do ano (descarta números soltos/errados)."""
+    out = {}
+    for fam, suf, salto in SEQUENCIAS:
+        if fam == "decreto":
+            q = ("SELECT DISTINCT numero_norm FROM atos WHERE especie='Decretos' AND tipo NOT IN "
+                 "('Decreto municipal','Decreto legislativo (ALE)') AND numero_norm GLOB ?")
+            nums = sorted(int(x[0][:-1]) for x in con.execute(q, (f"*[0-9]{suf}",)) if x[0][:-1].isdigit())
+        else:
+            tipo = "Lei ordinária" if fam == "lei" else "Lei complementar"
+            nums = sorted(int(x[0]) for x in con.execute(
+                "SELECT DISTINCT numero_norm FROM atos WHERE tipo=? AND numero_norm GLOB '[0-9]*'", (tipo,))
+                if x[0].isdigit())
+        if len(nums) < 10:
+            continue
+        grupos, atual = [], [nums[0]]
+        for a, b in zip(nums, nums[1:]):
+            if b - a > salto:
+                grupos.append(atual)
+                atual = []
+            atual.append(b)
+        grupos.append(atual)
+        principal = max(grupos, key=len)
+        out[(fam, suf)] = principal
+    return out
+
+
+def _lacunas(seq):
+    falta = {}
+    for (fam, suf), nums in seq.items():
+        tem = set(nums)
+        falta[(fam, suf)] = [n for n in range(nums[0], nums[-1] + 1) if n not in tem]
+    return falta
+
+
+def conferir_numeracao(con, ex, ano):
+    """Toda lacuna na numeração é procurada no texto completo dos diários do ano. Se o cabeçalho for achado, a
+    edição é relida com esse número 'forçado' e o ato entra. O que não for achado fica em 'lacunas'."""
+    falta = _lacunas(_sequencias(con))
+    if not any(falta.values()):
+        return 0, 0
+    pal = {"decreto": "decreto", "lei": "lei", "lc": "complementar"}
+    por_edicao = {}
+    for (fam, suf), nums in falta.items():
+        for n in nums:
+            frase = " ".join(re.findall(r"\d{1,3}", f"{n:,}".replace(",", " "))) + (f" {suf.lower()}" if suf else "")
+            try:
+                hits = con.execute("SELECT m.edicao_id FROM busca JOIN meta m ON m.id = busca.rowid WHERE busca MATCH ? "
+                                   "LIMIT 20", (f'NEAR("{pal[fam]}" "{frase}", 4)',)).fetchall()
+            except sqlite3.OperationalError:
+                hits = []
+            for (ed,) in dict.fromkeys(hits):
+                por_edicao.setdefault(ed, set()).add((fam, n, suf))
+    recuperados = 0
+    for ed_id, forcar in sorted(por_edicao.items()):
+        data = con.execute("SELECT data FROM edicoes WHERE id=?", (ed_id,)).fetchone()[0]
+        paginas = _paginas(con, ed_id)
+        antigos = ex.extrair_edicao(paginas, data)
+        novos = ex.extrair_edicao(paginas, data, forcar=sorted(forcar))
+        chaves = lambda lst: {a["numero_norm"] for a in lst if a["numero_norm"]}
+        ganho = {f"{n}{suf}" for _, n, suf in forcar} & (chaves(novos) - chaves(antigos))
+        if not ganho:
+            continue
+        ids = [r[0] for r in con.execute("SELECT id FROM atos WHERE edicao_id=? ORDER BY id", (ed_id,))]
+        if len(ids) != len(antigos):
+            print(f"::warning::{data}: releitura não confere com a primeira leitura; edição mantida como estava")
+            continue
+        for aid, a in zip(ids, antigos):
+            con.execute("INSERT INTO atos_busca(atos_busca, rowid, cabecalho, ementa, corpo) VALUES('delete',?,?,?,?)",
+                        (aid, a["cabecalho"], a["ementa"], a["corpo"]))
+        con.execute("DELETE FROM atos_texto WHERE id IN (SELECT id FROM atos WHERE edicao_id=?)", (ed_id,))
+        con.execute("DELETE FROM atos WHERE edicao_id=?", (ed_id,))
+        for a in novos:
+            _inserir(con, ed_id, data, a)
+        recuperados += len(ganho)
+    # o que continua faltando (e o que foi recuperado) fica registrado
+    falta_depois = _lacunas(_sequencias(con))
+    for (fam, suf), nums in falta.items():
+        resta = set(falta_depois.get((fam, suf), []))
+        for n in nums:
+            onde = None
+            if n not in resta:
+                onde = con.execute("SELECT data, pagina FROM atos WHERE numero_norm=? ORDER BY id LIMIT 1",
+                                   (f"{n}{suf}",)).fetchone()
+            con.execute("INSERT INTO lacunas VALUES (?,?,?,?,?,?,?)",
+                        (fam, suf, n, ano, "nao_localizado" if n in resta else "recuperado",
+                         onde[0] if onde else None, onde[1] if onde else None))
+    nao = sum(1 for n in falta.values() for _ in n) - recuperados
+    return recuperados, nao
 
 
 def recriar_atos(caminho):
     con = sqlite3.connect(caminho)
     con.executescript(ESQUEMA_ATOS)
     ex = Extrator()
-    total = 0
     for ed_id, data in con.execute("SELECT id, data FROM edicoes ORDER BY data, id").fetchall():
-        paginas = con.execute(
-            "SELECT m.id, m.pagina, c.texto FROM meta m JOIN conteudo c ON c.id = m.id "
-            "WHERE m.edicao_id = ? ORDER BY m.pagina", (ed_id,)).fetchall()
-        for a in ex.extrair_edicao(paginas, data):
-            cur = con.execute(
-                "INSERT INTO atos(data,data_ato,especie,tipo,rotina,orgao,edicao_id,pagina,meta_id,cabecalho,ementa,"
-                "numero,numero_base) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (data, a["data_ato"], a["especie"], a["tipo"], a["rotina"], a["orgao"], ed_id, a["pagina"],
-                 a["meta_id"], a["cabecalho"], a["ementa"], a["numero"], a["numero_base"]))
-            if a["texto"]:
-                con.execute("INSERT INTO atos_texto(id, texto) VALUES(?,?)", (cur.lastrowid, a["texto"]))
-            con.execute("INSERT INTO atos_busca(rowid,cabecalho,ementa,corpo) VALUES(?,?,?,?)",
-                        (cur.lastrowid, a["cabecalho"], a["ementa"], a["corpo"]))
-            total += 1
+        for a in ex.extrair_edicao(_paginas(con, ed_id), data):
+            _inserir(con, ed_id, data, a)
+    ano = int(re.search(r"(\d{4})", Path(caminho).stem).group(1)) if re.search(r"(\d{4})", Path(caminho).stem) else 0
+    rec, nao = conferir_numeracao(con, ex, ano)
+    total = con.execute("SELECT COUNT(*) FROM atos").fetchone()[0]
+    print(f"{Path(caminho).name}: {total} atos; conferência da numeração: {rec} recuperados, {nao} não localizados")
     con.execute("INSERT INTO atos_busca(atos_busca) VALUES('optimize')")
     con.commit()
     con.execute("VACUUM")

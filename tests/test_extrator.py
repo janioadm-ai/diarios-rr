@@ -94,3 +94,36 @@ class CasosPontuais(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Gabarito(unittest.TestCase):
+    """Atos que o Consulte o DOE PRECISA achar (tests/gabarito.json), conferidos nas amostras reais das edições."""
+
+    def test_gabarito_nas_amostras(self):
+        import json as _json
+        import regressao as _r
+        casos = _json.loads((_r.RAIZ / "tests" / "gabarito.json").read_text(encoding="utf-8"))["casos"]
+        achados = {}
+        for arq in _r.amostras():
+            am = _r.ler_amostra(arq)
+            for a in _r.extrator().extrair_edicao([tuple(p) for p in am["paginas"]], am["data"]):
+                achados.setdefault((int(am["data"][:4]), a["numero_norm"]), a)
+        conferidos = 0
+        for c in casos:
+            a = achados.get((c["ano"], c["numero"]))
+            if a is None and not any(k[0] == c["ano"] for k in achados):
+                continue  # sem amostra daquele ano
+            conferidos += 1
+            with self.subTest(numero=c["numero"]):
+                self.assertIsNotNone(a, f"{c['numero']} não encontrado: {c.get('motivo')}")
+                if "tipo" in c:
+                    self.assertEqual(a["tipo"], c["tipo"])
+                if "rotina" in c:
+                    self.assertEqual(a["rotina"], c["rotina"])
+        self.assertGreaterEqual(conferidos, 6)
+
+    def test_numero_normalizado(self):
+        from atos import numero_norm
+        for n, esperado in [("23.267-E", "23267E"), ("39.960-e", "39960E"), ("41610-E", "41610E"),
+                            ("274/DETRAN/PRESI", "274"), ("637-P", "637P"), ("2.327", "2327")]:
+            self.assertEqual(numero_norm(n), esperado)
