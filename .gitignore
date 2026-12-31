@@ -4,3 +4,7 @@ publicar/
 node_modules/
 __pycache__/
 *.pyc
+
+# Rastreador de normas: cache e resultados ficam fora do repositório
+arquivo-rr/
+resultado-rr/

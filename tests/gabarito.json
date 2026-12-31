@@ -61,6 +61,34 @@
     28586,
     "E"
    ]
+  },
+  {
+   "ano": 2012,
+   "numero": "14392E",
+   "motivo": "número partido pelo PDF (\"Nº 14. 392-E\"): virava o decreto nº 14",
+   "tipo": "Decreto orçamentário (créditos)"
+  },
+  {
+   "ano": 2025,
+   "numero": "39278E",
+   "motivo": "sufixo separado do número (\"Nº 39.278- E\"): perdia o -E"
+  },
+  {
+   "ano": 2019,
+   "numero": "279",
+   "motivo": "data colada ao número (\"Nº279DE17DEJULHO DE 2019\")",
+   "tipo": "Lei complementar"
+  },
+  {
+   "ano": 2016,
+   "numero": "1040",
+   "motivo": "lei promulgada pela Assembleia e publicada no DOE (\"promulga a seguinte Lei\")",
+   "tipo": "Lei ordinária"
+  },
+  {
+   "ano": 2018,
+   "numero": "26245E",
+   "motivo": "decreto da Governadora (\"A GOVERNADORA DO ESTADO\") logo abaixo da assinatura do anterior"
   }
  ]
 }
