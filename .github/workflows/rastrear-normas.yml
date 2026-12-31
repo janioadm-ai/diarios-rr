@@ -1,7 +1,9 @@
 name: Pesquisa diária de normas (Rastreador)
 
-# Cruza o SAPL, o Diário da ALE, a Imprensa Oficial e a SEFAZ com as lacunas do numeracao.json publicado e entrega
-# o resultado como artefato para revisão. Não altera o ementário, não publica e não grava nada no repositório.
+# Cruza o Diário da ALE, a Imprensa Oficial, a SEFAZ e a cópia guardada do SAPL com as lacunas do numeracao.json
+# publicado e entrega o resultado como artefato para revisão. Não altera o ementário, não publica e não grava nada
+# no repositório.
+# As consultas ao SAPL estão suspensas até a Assembleia autorizar o acesso automatizado (ver CONSULTAR_SAPL abaixo).
 # Atenção: o repositório é público; o artefato (7 dias) fica visível a quem tem conta no GitHub.
 on:
   workflow_dispatch:
@@ -19,6 +21,10 @@ jobs:
   pesquisa:
     runs-on: ubuntu-latest
     timeout-minutes: 55
+    env:
+      # "nao": usa só a cópia guardada e não faz nenhuma consulta ao SAPL. Troque por "sim" quando a Assembleia
+      # liberar o acesso, depois de ajustar a frequência e o intervalo ao que ela definir.
+      CONSULTAR_SAPL: "nao"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -38,7 +44,7 @@ jobs:
           key: normas-rr-v1-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             normas-rr-v1-
-      - name: Semente do catálogo do SAPL (a API da ALE recusa os servidores do GitHub)
+      - name: Usar a cópia guardada do catálogo do SAPL
         run: |
           mkdir -p arquivo-rr
           [ -f arquivo-rr/sapl.json ] || cp rastreador/semente/sapl.json arquivo-rr/sapl.json
