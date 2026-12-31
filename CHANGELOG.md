@@ -9,6 +9,12 @@ ou o e-mail marcio.janio.campos.azevedo@gmail.com.
 ---
 
 ## 31/12/2026
+- **Números de atos corrigidos:** 4.266 decretos e leis apareciam com o número errado porque o PDF partia o número
+  ("Nº 14. 392-E" virava o decreto nº 14) ou separava o sufixo ("Nº 39.278- E"). Agora saem certos e são achados na
+  busca por número.
+- **Mais atos lidos no DOE:** cerca de 250 decretos e 110 leis a mais, entre eles leis promulgadas pela Assembleia e
+  publicadas no DOE, cabeçalhos com a data colada ("Nº279DE17DEJULHO"), cabeçalhos colados à coluna vizinha e
+  decretos com o ano digitado errado no cabeçalho.
 - **Busca pelo número do diário muito mais rápida:** com "Nº do diário" preenchido, o site consulta só o ano daquela
   edição. No teste com Órgão = IDJUV e diário nº 5315, o tempo caiu de mais de 2 minutos (313 MB baixados, 29 anos
   consultados) para menos de 1 segundo (1,8 MB, 1 ano).
