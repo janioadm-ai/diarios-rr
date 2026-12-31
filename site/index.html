@@ -361,7 +361,7 @@ addEventListener('message',e=>{if(!OK.test(e.origin)||!e.data||e.data.portal!==1
     </div>
     <button id="e-mais" class="mais" hidden>Carregar mais normas</button>
     <p class="nota" id="e-nota-cred" hidden>Créditos orçamentários: decretos que abrem ou reabrem créditos (suplementares, especiais e extraordinários), remanejam, transpõem ou transferem dotações e aprovam ou alteram o Quadro de Detalhamento da Despesa (QDD). As normas sobre a execução do orçamento (programação financeira, limitação de empenho, encerramento do exercício) ficam no Ementário de normas. Confira sempre a publicação original.</p>
-    <p class="nota" id="e-nota">Ementário: leis, decretos regulamentares, tributários, de calamidade, de imóveis e de ponto facultativo, portarias normativas, resoluções, instruções normativas e deliberações publicados no Diário Oficial. Os decretos que abrem créditos ou remanejam dotações ficam na aba Créditos orçamentários. Leis promulgadas pela Assembleia Legislativa e publicadas só no Diário da ALE aparecem com a marca "fora do Diário Oficial do Executivo" e o link da ficha no SAPL. Relacionamentos lidos automaticamente da ementa; confira sempre a publicação original.</p>
+    <p class="nota" id="e-nota">Ementário: leis, decretos regulamentares, tributários, de calamidade, de imóveis e de ponto facultativo, portarias normativas, resoluções, instruções normativas e deliberações publicados no Diário Oficial. Os decretos que abrem créditos ou remanejam dotações ficam na aba Créditos orçamentários. Leis promulgadas pela Assembleia Legislativa e publicadas só no Diário da ALE aparecem com a marca "fora do Diário Oficial do Executivo", com link para a página do diário e para a ficha no SAPL; as leis de 1991 a 1997, anteriores ao acervo, vêm da ficha do SAPL. Relacionamentos lidos automaticamente da ementa; confira sempre a publicação original.</p>
   </section>
   <section id="aba-extrato" hidden aria-label="Extrato de publicações por CPF, CNPJ ou nome">
     <form id="d-form" autocomplete="off" novalidate>
@@ -1353,8 +1353,11 @@ function eDesenhar(r, vai, vem){
   const div = document.createElement("div");
   div.className = "e-item";
   const pub = `DOE nº ${esc(r.edicao || "—")}, de ${dataBR(r.data_pub)}, pág. ${r.pagina}`;
-  // lei publicada fora do DOE (ex.: promulgada pela Assembleia e publicada no Diário da ALE): dados da ficha no SAPL
-  const fora = r.veiculo ? `${esc(r.veiculo)}${r.data_pub ? `, de ${dataBR(r.data_pub)}` : ""}${r.pagina ? `, pág. ${r.pagina}` : ""}` : "";
+  // lei fora do acervo do DOE: publicada no Diário da ALE (promulgada pela Assembleia) ou anterior a 1998
+  const fora = r.veiculo ? `${esc(r.veiculo)}${r.edicao ? ` nº ${esc(r.edicao)}` : ""}${r.data_pub ? `, de ${dataBR(r.data_pub)}` : ""}${r.pagina ? `, pág. ${r.pagina}` : ""}` : "";
+  const selo = {anterior_ao_acervo: "anterior ao acervo do Consulte o DOE (1998 em diante)",
+                publicacao_nao_informada: "não localizada nos diários do Executivo"}[r.situacao] || "fora do Diário Oficial do Executivo";
+  const prova = r.situacao === "anterior_ao_acervo" ? "Texto integral no SAPL" : r.veiculo === "Publicação não informada" ? "Ficha no SAPL" : "Ver no diário";
   const rel = [
     ...vai.map(x => `<div><b>${esc(x.verbo === "Cita" ? "Cita" : x.verbo + " o(a)")}</b> ${x.destino
       ? `<button type="button" data-norma="${x.destino}">${esc(x.titulo)}</button>` : esc(x.referencia)}</div>`),
@@ -1364,13 +1367,15 @@ function eDesenhar(r, vai, vem){
     <div>
       ${r.veiculo ? `<a class="tit" href="${esc(r.url_original)}" target="_blank" rel="noopener">${esc(r.titulo)}</a>`
                   : `<button type="button" class="tit" data-norma="${r.id}">${esc(r.titulo)}</button>`}
-      <div class="rot">${r.veiculo ? "Assunto (resumo; ementa oficial na ficha da Assembleia):" : "Ementa:"}</div>
+      <div class="rot">Ementa:</div>
       <div class="em">${destacar(r.ementa, rx)}</div>
       <div class="meta">
         ${r.veiculo ? `<b>Tipo:</b> ${esc(r.tipo)}<br>
-        <b>Publicação:</b> ${fora} · <span class="fora-doe">${r.veiculo === "Publicação não informada" ? "não localizada nos diários do Executivo" : "fora do Diário Oficial do Executivo"}</span><br>
+        <b>Publicação:</b> ${r.situacao === "fora_do_doe" ? `<a href="${esc(r.url_original)}" target="_blank" rel="noopener">${fora}</a>` : fora}
+        · <span class="fora-doe">${selo}</span><br>
         ${r.observacao ? `<b>Observação:</b> ${esc(r.observacao)}<br>` : ""}
-        <a href="${esc(r.url_original)}" target="_blank" rel="noopener">Ficha e texto no SAPL da Assembleia</a>` : `
+        ${r.situacao === "fora_do_doe" ? "" : `<a href="${esc(r.url_original)}" target="_blank" rel="noopener">${prova}</a> · `}
+        ${r.url_copia ? `<a href="${esc(r.url_copia)}" target="_blank" rel="noopener">Ficha no SAPL da Assembleia</a>` : ""}` : `
         <b>Órgão:</b> ${esc(eOrgaos(r.orgao) || "—")} · <b>Tipo:</b> ${esc(r.tipo)}<br>
         <b>Publicação:</b> <a href="${esc(r.url_original)}#page=${r.pagina}" target="_blank" rel="noopener">${pub}</a>
         · <button type="button" data-norma="${r.id}" style="color:var(--azul);background:none;border:0;padding:0;font:inherit;cursor:pointer">Texto integral</button>

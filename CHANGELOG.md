@@ -18,6 +18,11 @@ ou o e-mail marcio.janio.campos.azevedo@gmail.com.
   e alguns atos recuperados apareciam fora da ordem de data. O problema existia só desde 31/12/2026.
 - **Textos cortados:** cerca de 900 páginas (de 2013 em diante) apareciam pela metade em "Ver texto completo da página",
   por causa de um caractere inválido do PDF. Agora o texto aparece inteiro.
+- **301 leis publicadas no Diário da Assembleia** entraram no Ementário, com a edição e a página do Diário da ALE (link
+  direto para a página do PDF), a ementa oficial e a ficha no SAPL. Cada uma foi conferida no PDF: cabeçalho, número,
+  data e corpo da lei. Leis com menção a veto ficaram de fora até conferência manual.
+- **Leis de 1991 a 1997** (204), anteriores ao acervo do Diário Oficial, entram no Ementário com os dados da ficha da
+  Assembleia (data, publicação, texto integral e observações como revogação).
 - **Números de atos corrigidos:** 4.266 decretos e leis apareciam com o número errado porque o PDF partia o número
   ("Nº 14. 392-E" virava o decreto nº 14) ou separava o sufixo ("Nº 39.278- E"). Agora saem certos e são achados na
   busca por número.
