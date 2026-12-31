@@ -1,0 +1,34 @@
+name: Teste do SAPL da Assembleia
+
+# Só leitura: baixa as normas de alguns anos da API pública do SAPL e mostra o que vem preenchido.
+# Não altera o acervo nem o site.
+on:
+  workflow_dispatch:
+    inputs:
+      anos:
+        description: "Anos (separados por espaço)"
+        default: "2025 2026 2014"
+
+permissions:
+  contents: read
+
+jobs:
+  teste:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install requests
+      - name: Consultar o SAPL
+        env:
+          ANOS: ${{ inputs.anos }}
+        run: python scripts/sapl_teste.py $(echo "$ANOS" | tr -cd '0-9 ')
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: sapl-teste
+          path: sapl-teste.json
+          if-no-files-found: ignore

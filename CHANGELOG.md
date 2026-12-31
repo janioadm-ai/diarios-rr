@@ -8,6 +8,25 @@ ou o e-mail marcio.janio.campos.azevedo@gmail.com.
 
 ---
 
+## 31/12/2026
+- **Nova aba "Créditos orçamentários":** os decretos que abrem créditos, remanejam dotações ou aprovam o QDD saíram
+  do Ementário de normas, que ficou mais enxuto. As normas sobre a execução do orçamento (programação financeira,
+  limitação de empenho, encerramento do exercício) continuam no Ementário.
+- **Mais atos encontrados:** cerca de 1.000 decretos de 2006 a 2010 e leis de 2025 que não apareciam na busca agora
+  aparecem (cabeçalho logo abaixo de uma assinatura, espaços invisíveis na data, cabeçalho colado a outro texto).
+- **Remanejamento de cargos** entre órgãos tem tipo próprio ("Decreto de cargos / estrutura") e não se mistura mais
+  aos créditos.
+- **Abas no celular** quebram em linhas, sem esconder a aba aberta.
+- **Barra de carregamento** nas cores do site: azul, verde, amarelo e branco.
+- **Bastidores:** conferência da numeração com o acervo inteiro (decretos -E e -P, leis e leis complementares):
+  sem as lacunas falsas causadas por erros de digitação nos diários; cada número não localizado traz a data provável
+  e onde foi citado. Gabarito de normas ampliado para 10 casos reais. Teste de leitura do sistema da Assembleia
+  Legislativa (SAPL) para conferir as leis.
+
+## 30/12/2026
+- **Ementário de normas** completo: o Decreto nº 23.267-E/2017 (diárias) e outras normas que eram tratadas como
+  atos de pessoal voltaram ao ementário. Decretos com espaço invisível antes do número passaram a ser encontrados.
+
 ## 10/12/2026
 - **Barra de carregamento** colorida durante a pesquisa: listras enquanto procura e enchendo enquanto os trechos chegam.
 - **Última atualização** do site (data e hora) logo abaixo do título.

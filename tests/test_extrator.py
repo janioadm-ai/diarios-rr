@@ -104,9 +104,10 @@ class Gabarito(unittest.TestCase):
         import regressao as _r
         casos = _json.loads((_r.RAIZ / "tests" / "gabarito.json").read_text(encoding="utf-8"))["casos"]
         achados = {}
+        forcar = [tuple(c["forcar"]) for c in casos if "forcar" in c]  # recuperados pela conferência da numeração
         for arq in _r.amostras():
             am = _r.ler_amostra(arq)
-            for a in _r.extrator().extrair_edicao([tuple(p) for p in am["paginas"]], am["data"]):
+            for a in _r.extrator().extrair_edicao([tuple(p) for p in am["paginas"]], am["data"], forcar=forcar):
                 achados.setdefault((int(am["data"][:4]), a["numero_norm"]), a)
         conferidos = 0
         for c in casos:
