@@ -770,10 +770,20 @@ async function continuar(){
      <span class="modo">· mostrando ${s.atos ? "atos" : "páginas"} — <button type="button" id="trocar">ver ${s.atos ? "páginas do diário" : "atos"}</button></span></span>
      <span>${s.fila.length} ano(s) no período</span>`;
   $("#trocar").onclick = () => { $("#ver").value = outro; pesquisar(); };
+  if(s.aviso) $("#resumo").insertAdjacentHTML("afterbegin", `<span class="modo">Nenhum ato deste órgão no filtro; mostrando as páginas que o citam. </span>`);
   if(s.atos && s.f.natureza === "rel"){
     $("#resumo").firstElementChild.insertAdjacentHTML("beforeend",
       ` <span class="modo">· rotinas de pessoal ocultas — <button type="button" id="incluirRot">incluir rotinas</button></span>`);
     $("#incluirRot").onclick = () => { $("#natureza").value = "todos"; pesquisar(); };
+  }
+  if(!s.total && acabou && s.atos && $("#ver").value === "auto" && !s.f.expr && !s.f.tipo && s.f.natureza === "todos"
+     && (s.f.orgao || s.f.area || s.f.categoria)){
+    // Nenhum ATO do órgão, mas o órgão pode ser CITADO nas páginas (ex.: o IDJUV no QDD de outro órgão):
+    // no modo automático, mostra as páginas que o citam, com o aviso
+    estado = {...s, atos: false, i: 0, offset: 0, total: 0, cache: new Map(), trechosPend: 0, trechosFeitos: 0,
+              fila: ANOS.map(a => a.ano).filter(a => s.fila.includes(a) || !infoAno(a).atos), aviso: true};
+    estado.fila = s.fila.length ? [...s.fila] : estado.fila;
+    return continuar();
   }
   if(!s.total){
     $("#resultados").innerHTML = `<div class="vazio">Nada encontrado. Tente outras palavras, "Qualquer palavra" ou um período maior.</div>`;
@@ -832,6 +842,12 @@ function pesquisar(ev){
   if(f.ordem === "antigos") fila.sort((a,b) => a-b); else fila.sort((a,b) => b-a);
   $("#resultados").innerHTML = "";
   if(atos) fila = fila.filter(a => infoAno(a).atos > 0);
+  // "Nº do diário": consulta só o(s) ano(s) cuja faixa de edições contém o número (antes, todos os 29 anos)
+  if(f.edicao){
+    const n = +f.edicao, comFaixa = fila.filter(a => infoAno(a).edicoes_faixa);
+    const certos = comFaixa.filter(a => { const [lo, hi] = infoAno(a).edicoes_faixa; return n >= lo && n <= hi; });
+    if(certos.length) fila = certos;
+  }
   estado = {f, fila, i: 0, offset: 0, total: 0, cache: new Map(), atos, trechosPend: 0, trechosFeitos: 0, buscando: false, rx: regexTermos($("#q").value, $("#modo").value)};
   const params = new URLSearchParams({v: "2"});
   for(const k of CAMPOS_URL){ const val = $("#" + k).value; if(val && val !== padrao(k)) params.set(k, val); }

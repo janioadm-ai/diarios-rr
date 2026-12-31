@@ -144,6 +144,16 @@ def main():
         ult = con.execute("SELECT edicao FROM edicoes WHERE data = (SELECT MAX(data) FROM edicoes) "
                           "ORDER BY id DESC LIMIT 1").fetchone()
         ultima_edicao = (ult[0] or "").strip() if ult else ""
+        # faixa de números das edições do ano: com o filtro "Nº do diário", o site consulta só o ano certo
+        # (só a sequência principal: um número digitado errado numa edição, como "5702" em 2016, fica de fora)
+        nums = sorted({r[0] for r in con.execute("SELECT CAST(edicao AS INTEGER) FROM edicoes "
+                                                  "WHERE TRIM(edicao) GLOB '[0-9]*'") if r[0]})
+        fx, bloco = None, nums[:1]
+        for x, y in zip(nums, nums[1:]):
+            bloco = bloco + [y] if y - x <= 30 else [y]
+            if len(bloco) >= 20 and (not fx or len(bloco) > fx[2]):
+                fx = (bloco[0], bloco[-1], len(bloco))
+        fx = fx[:2] if fx else None
         # Se a numeração interna das páginas segue a ordem das datas, o site ordena por ela (bem mais rápido)
         inversoes = con.execute("SELECT COUNT(*) FROM meta a JOIN meta b ON b.id = a.id + 1 "
                                 "WHERE b.data < a.data").fetchone()[0]
@@ -180,7 +190,8 @@ def main():
         tamanho, n = publicar_banco(banco, saida, ano)
         tmp.unlink(missing_ok=True)  # cópia temporária: libera disco
         anos.append({"ano": int(ano), "edicoes": ed, "paginas": pg, "inicio": d1,
-                     "fim": d2, "ultima_edicao": ultima_edicao, "com_ocr": ocr, "ordem_por_id": inversoes == 0, "atos": n_atos, "mb": round(tamanho / 1e6, 1)})
+                     "fim": d2, "ultima_edicao": ultima_edicao, "com_ocr": ocr, "ordem_por_id": inversoes == 0, "atos": n_atos, "mb": round(tamanho / 1e6, 1),
+                     "edicoes_faixa": list(fx) if fx and fx[0] else None})
         print(f"{ano}: {ed} edições, {pg} páginas, {n_atos} atos, {tamanho/1e6:.0f} MB em {n} pedaço(s)")
 
     # ementário de normas: um banco só, com todas as normas em ordem cronológica

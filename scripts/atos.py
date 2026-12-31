@@ -493,6 +493,7 @@ CREATE TABLE lacunas (          -- conferência da numeração: números que fal
     data TEXT, pagina INTEGER    -- onde foi achado
 );
 CREATE INDEX ix_atos_num ON atos(numero_norm);
+CREATE INDEX ix_atos_edicao ON atos(edicao_id, id);  -- filtro "Nº do diário": sem ele, a busca lia a tabela inteira de cada ano
 CREATE TABLE atos_texto (id INTEGER PRIMARY KEY, texto TEXT);   -- texto integral, só normas do ementário
 CREATE INDEX ix_atos_data ON atos(data, id);
 CREATE INDEX ix_atos_tipo ON atos(tipo, rotina, id);
