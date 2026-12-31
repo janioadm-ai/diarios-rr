@@ -20,6 +20,8 @@ MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "a
 NOME_TIPO = {"Lei ordinária": "Lei Ordinária", "Lei complementar": "Lei Complementar",
              "Decreto regulamentar / normativo": "Decreto", "Decreto tributário / fiscal": "Decreto",
              "Decreto de calamidade / emergência": "Decreto", "Portaria normativa": "Portaria",
+             "Decreto orçamentário (créditos)": "Decreto", "Decreto de imóveis / desapropriação": "Decreto",
+             "Decreto de ponto facultativo / feriado": "Decreto",
              "Resolução": "Resolução", "Instrução normativa": "Instrução Normativa", "Deliberação": "Deliberação"}
 # espécie usada para casar referências ("Decreto nº 26.695-E" -> família "decreto")
 FAMILIA = {"Lei Ordinária": "lei", "Lei Complementar": "lc", "Decreto": "decreto", "Portaria": "portaria",

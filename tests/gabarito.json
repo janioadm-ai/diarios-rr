@@ -1,0 +1,14 @@
+{
+ "_sobre": "Gabarito de normas: atos que o Consulte o DOE PRECISA encontrar. O robô não publica o site se algum falhar (scripts/conferir_gabarito.py). Cada caso nasceu de uma busca real que falhou.",
+ "casos": [
+  {"ano": 2017, "numero": "23267E", "tipo": "Decreto regulamentar / normativo", "rotina": "",
+   "motivo": "Decreto nº 23.267-E/2017 (diárias dos servidores estaduais): estava marcado como rotina de pessoal e sumia do ementário"},
+  {"ano": 2026, "numero": "40953E", "tipo": "Decreto regulamentar / normativo", "rotina": "",
+   "motivo": "Decreto nº 40.953-E/2026, que altera o 23.267-E: também era tratado como rotina de diária"},
+  {"ano": 2026, "numero": "40209E", "motivo": "espaço invisível (\\u00a0) antes de 'DECRETO' no início da linha"},
+  {"ano": 2026, "numero": "40698E", "motivo": "espaço invisível antes de 'DECRETO'"},
+  {"ano": 2026, "numero": "41030E", "motivo": "espaço invisível antes de 'DECRETO'"},
+  {"ano": 2026, "numero": "41038E", "motivo": "espaço invisível antes de 'DECRETO'"},
+  {"ano": 2026, "numero": "39960E", "motivo": "sufixo em minúscula ('39.960-e')"}
+ ]
+}

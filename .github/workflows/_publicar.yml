@@ -45,6 +45,9 @@ jobs:
           pip install -q -r requirements.txt
           python scripts/preparar_bancos.py --saida bancos
 
+      - name: Conferir o gabarito de normas (não publica se algum ato conhecido sumir)
+        run: python scripts/conferir_gabarito.py bancos
+
       - name: Listar os PDFs anuais (para o botão de download)
         run: |
           mkdir -p bancos; : > bancos/downloads.jsonl
