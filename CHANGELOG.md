@@ -9,6 +9,11 @@ ou o e-mail marcio.janio.campos.azevedo@gmail.com.
 ---
 
 ## 31/12/2026
+- **Busca pelo número do diário muito mais rápida:** com "Nº do diário" preenchido, o site consulta só o ano daquela
+  edição. No teste com Órgão = IDJUV e diário nº 5315, o tempo caiu de mais de 2 minutos (313 MB baixados, 29 anos
+  consultados) para menos de 1 segundo (1,8 MB, 1 ano).
+- **Órgão citado, sem ato próprio:** no modo automático, quando não há ato do órgão escolhido, o site mostra as páginas
+  que o citam (ex.: o IDJUV no QDD de 2027), em vez de "Nada encontrado".
 - **Leis publicadas no Diário da Assembleia:** leis promulgadas pela Assembleia Legislativa (veto rejeitado ou sanção
   tácita) aparecem no Ementário com o veículo e a data de publicação e o link da ficha no SAPL, marcadas como "fora do
   Diário Oficial do Executivo". A lista fica em uma planilha (config/publicacoes_externas.csv) que abre no Excel.
