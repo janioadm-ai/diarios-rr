@@ -1,7 +1,8 @@
 """Monta a pasta 'publicar/' com o site de busca + bancos divididos em pedaços.
 
 O navegador lê só os trechos do banco que a busca precisa (alguns KB por consulta),
-por isso o site funciona mesmo com vários GB de diários.
+por isso o site funciona mesmo com vários GB de diários. Quem lê é site/motor.js, com a ajuda dos
+arquivos auxiliares de scripts/indices_site.py.
 
 Uso: python scripts/montar_site.py --bancos bancos/ --saida publicar/
 (--bancos: pasta com doe-AAAA.sqlite; procura também em subpastas)
@@ -21,9 +22,13 @@ from atos import EMENTARIO, ROTINAS, TAXONOMIA, recriar_atos  # noqa: E402
 import ementario  # noqa: E402
 import numeracao as numeracao_mod  # noqa: E402
 import externas  # noqa: E402
+import indices_site  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parent.parent
-PEDACO = 2 * 1024 * 1024  # 2 MB por arquivo: se o servidor ignorar o Range, o custo é pequeno
+# Tamanho de cada pedaço do banco. Na primeira vez que alguém pede um trecho, o Cloudflare devolve o pedaço INTEIRO
+# (medido em 31/12/2026), então pedaço menor = menos dados baixados. Mas o Cloudflare Pages aceita no máximo 20.000
+# arquivos por site: com 512 KB, os 4,4 GB do acervo dão uns 8.500 arquivos.
+PEDACO = 512 * 1024
 
 
 def ultima_edicao_oficial(agora):
@@ -51,45 +56,51 @@ def ultima_edicao_oficial(agora):
         return None
 
 
-def corrigir_worker(caminho: Path):
-    """Alguns servidores (ex.: GitHub Pages) às vezes ignoram o pedido de trecho (Range)
-    e devolvem o arquivo inteiro com status 200. A biblioteca original usaria o arquivo
-    inteiro como se fosse o trecho e acusaria 'database disk image is malformed'.
-    Aqui, se vier 200 com mais bytes que o pedido, recortamos só o trecho certo."""
-    js = caminho.read_text(encoding="utf-8")
-    antigo = 'if(void 0!==i.response)return i.response;'
-    novo = ('if(void 0!==i.response){if(i.status===200&&this.length!==this.chunkSize'
-            '&&i.response.byteLength>n-r+1)return i.response.slice(r,n+1);return i.response}')
-    if antigo not in js:
-        raise SystemExit("Biblioteca sql.js-httpvfs mudou: revise corrigir_worker().")
-    js = js.replace(antigo, novo, 1)
-    # A leitura antecipada (read-ahead) pode atravessar a divisa entre dois pedaços do banco;
-    # o servidor devolve só até o fim do pedaço e a página pedida fica faltando ("doXHR failed").
-    # Plano B: se a página não veio, busca exatamente aquela página.
-    antigo2 = 'if(void 0===this.chunks[e])throw new Error("doXHR failed (bug)!");'
-    novo2 = ('if(void 0===this.chunks[e]){const s2=this.doXHR(e*this.chunkSize,'
-             'Math.min((e+1)*this.chunkSize-1,this.length-1));this.chunks[e]=new Uint8Array(s2,0,s2.byteLength)}'
-             + antigo2)
-    if antigo2 not in js:
-        raise SystemExit("Biblioteca sql.js-httpvfs mudou: revise corrigir_worker().")
-    caminho.write_text(js.replace(antigo2, novo2, 1), encoding="utf-8")
+def montar_motor(lib: Path, saida: Path):
+    """Junta site/motor.js com a biblioteca sql.js-httpvfs num arquivo só (lib/motor-<versão>.js).
+
+    A biblioteca continua fazendo o que sabe (rodar o SQLite no navegador). O motor assume a leitura do banco pela
+    internet, por três ganchos trocados no texto dela. Se a biblioteca mudar de versão, a montagem para aqui.
+    Os nomes levam a versão do conteúdo: o navegador pode guardar o arquivo para sempre."""
+    js = (lib / "sqlite.worker.js").read_text(encoding="utf-8")
+    trocas = [
+        # arquivo virtual criado: o motor recebe a configuração e entrega as páginas que já baixou
+        ("this._chunkSize=e.requestChunkSize", "this._chunkSize=e.requestChunkSize,self.MOTOR.nova(this,e)"),
+        ("{rangeMapper:a,requestChunkSize:e.requestChunkSize,",
+         "{prefixo:e.urlPrefix,pedaco:e.serverChunkSize,digitos:e.suffixLength,bytes:e.databaseLengthBytes,"
+         "rangeMapper:a,requestChunkSize:e.requestChunkSize,"),
+        # leitura de uma página: passa a ser a do motor
+        ("t.LazyUint8Array=r,", "t.LazyUint8Array=r,self.MOTOR.leitor(r),"),
+        # em vez de se oferecer direto à página, a biblioteca se entrega ao motor
+        ("Comlink.expose(mod)", "self.MOTOR.biblioteca(mod)"),
+    ]
+    for antigo, novo in trocas:
+        if js.count(antigo) != 1:
+            raise SystemExit(f"Biblioteca sql.js-httpvfs mudou: revise montar_motor() ({antigo[:40]}...).")
+        js = js.replace(antigo, novo)
+    js = js.replace("//# sourceMappingURL=sqlite.worker.js.map", "")
+    destino = saida / "lib"
+    destino.mkdir(exist_ok=True)
+    nomes = {}
+    for chave, conteudo, ext in (("motor", ((RAIZ / "site" / "motor.js").read_text(encoding="utf-8") + "\n" + js).encode(), "js"),
+                                 ("wasm", (lib / "sql-wasm.wasm").read_bytes(), "wasm")):
+        nomes[chave] = f"lib/{chave}-{hashlib.sha256(conteudo).hexdigest()[:10]}.{ext}"
+        (saida / nomes[chave]).write_bytes(conteudo)
+    return nomes
 
 
 def publicar_banco(caminho, saida, nome):
-    """Divide um banco SQLite em pedaços de 2 MB + config.json (o navegador lê só o que precisa)."""
+    """Divide um banco SQLite em pedaços e grava ao lado os arquivos auxiliares da busca (o navegador lê só o que precisa)."""
     dados = Path(caminho).read_bytes()
     versao = hashlib.sha256(dados).hexdigest()[:10]
     destino = saida / "db" / nome / versao
     destino.mkdir(parents=True)
     n = 0
     for i in range(0, len(dados), PEDACO):
-        (destino / f"p.{n:03d}").write_bytes(dados[i:i + PEDACO])
+        (destino / f"p.{n:04d}").write_bytes(dados[i:i + PEDACO])
         n += 1
-    cfg = {"serverMode": "chunked", "requestChunkSize": 4096,
-           "databaseLengthBytes": len(dados), "serverChunkSize": PEDACO,
-           "urlPrefix": f"{versao}/p.", "suffixLength": 3}  # relativo ao config.json
-    (saida / "db" / nome / "config.json").write_text(json.dumps(cfg))
-    return len(dados), n
+    ordem = indices_site.gravar(dados, caminho, destino)
+    return len(dados), n, {"base": f"db/{nome}/{versao}/", "bytes": len(dados), "pedaco": PEDACO, "digitos": 4, "ordem": ordem}
 
 
 def main():
@@ -106,17 +117,15 @@ def main():
     saida = Path(a.saida)
     if saida.exists():
         shutil.rmtree(saida)
-    shutil.copytree(RAIZ / "site", saida)
-    (saida / "lib").mkdir(exist_ok=True)
-    for f in ("index.js", "sqlite.worker.js", "sql-wasm.wasm"):
-        shutil.copy(Path(a.lib) / f, saida / "lib" / f)
-    corrigir_worker(saida / "lib" / "sqlite.worker.js")
+    shutil.copytree(RAIZ / "site", saida, ignore=shutil.ignore_patterns("motor.js"))
+    motor = montar_motor(Path(a.lib), saida)
     shutil.copy(RAIZ / "config" / "classificacao.json", saida / "classificacao.json")
     (saida / "tipos.json").write_text(json.dumps({"grupos": TAXONOMIA, "rotinas": ROTINAS}, ensure_ascii=False))
     dl = Path(a.bancos) / "downloads.json"
     (saida / "downloads.json").write_text(dl.read_text() if dl.exists() else "[]")
 
     anos = []
+    cfg_bancos = {}
     usado_mb = 0.0
     fora = []
     # conferência da numeração (decretos -E/-P, leis, LCs), com o acervo inteiro de uma vez: um decreto de dezembro
@@ -187,7 +196,7 @@ def main():
             print(f"{ano}: fica fora desta publicação (limite de {a.limite_mb:.0f} MB)")
             continue
         usado_mb += mb
-        tamanho, n = publicar_banco(banco, saida, ano)
+        tamanho, n, cfg_bancos[ano] = publicar_banco(banco, saida, ano)
         tmp.unlink(missing_ok=True)  # cópia temporária: libera disco
         anos.append({"ano": int(ano), "edicoes": ed, "paginas": pg, "inicio": d1,
                      "fim": d2, "ultima_edicao": ultima_edicao, "com_ocr": ocr, "ordem_por_id": inversoes == 0, "atos": n_atos, "mb": round(tamanho / 1e6, 1),
@@ -201,7 +210,7 @@ def main():
     normas += externas.como_normas(fora_doe, chaves)
     arq_em = Path(tempfile.mkdtemp()) / "ementario.sqlite"
     n_normas, (n_rel, n_rel_ok) = ementario.gravar(normas, arq_em)
-    tam_em, _ = publicar_banco(arq_em, saida, "ementario")
+    tam_em, _, cfg_bancos["ementario"] = publicar_banco(arq_em, saida, "ementario")
     arq_em.unlink(missing_ok=True)
     (saida / "ementario.json").write_text(json.dumps(
         {"normas": n_normas, "relacoes": n_rel, "tipos": EMENTARIO,
@@ -220,10 +229,12 @@ def main():
     anos.sort(key=lambda x: -x["ano"])
     (saida / "anos.json").write_text(json.dumps(anos, ensure_ascii=False))
     (saida / "fora.json").write_text(json.dumps(sorted(fora)))
+    (saida / "bancos.json").write_text(json.dumps({**motor, "bancos": cfg_bancos}))  # onde está cada banco (motor.js)
     # hora desta publicação, no horário de Roraima (UTC-4, sem horário de verão): "Última atualização" no topo do site
     agora = datetime.now(timezone(timedelta(hours=-4))).replace(microsecond=0)
     (saida / "atualizacao.json").write_text(json.dumps({"em": agora.isoformat(), "oficial": ultima_edicao_oficial(agora)}))
-    # cabeçalhos do Cloudflare Pages: configs nunca em cache, pedaços em cache longo
+    # cabeçalhos do Cloudflare Pages: listas nunca em cache; bancos e motor (com a versão no nome) em cache longo.
+    # Só pode haver um "*" por endereço: "/db/*/*/*" é ignorado, e os pedaços ficavam sem cache nenhum até 31/12/2026
     (saida / "_headers").write_text(
         # segurança: o navegador não "adivinha" tipos de arquivo, não manda o endereço completo a outros sites
         # e só o próprio site e o Portal Márcio Azevedo podem exibi-lo dentro de uma moldura (iframe)
@@ -235,8 +246,9 @@ def main():
         "/atualizacao.json\n  Cache-Control: no-cache\n"
         "/downloads.json\n  Cache-Control: no-cache\n"
         "/ementario.json\n  Cache-Control: no-cache\n"
-        "/db/*/config.json\n  Cache-Control: no-cache\n"
-        "/db/*/*/*\n  Cache-Control: public, max-age=31536000, immutable\n")
+        "/bancos.json\n  Cache-Control: no-cache\n"
+        "/db/*\n  Cache-Control: public, max-age=31536000, immutable\n"
+        "/lib/*\n  Cache-Control: public, max-age=31536000, immutable\n")
     (saida / ".nojekyll").write_text("")
     print(f"Site pronto em {saida}/ com {len(anos)} ano(s).")
 
