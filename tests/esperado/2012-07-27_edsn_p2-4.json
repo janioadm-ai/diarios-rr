@@ -1,0 +1,53 @@
+{
+ "atos": [
+  {
+   "pagina": 2,
+   "especie": "Decretos",
+   "tipo": "Decreto orçamentário (créditos)",
+   "rotina": "",
+   "numero": "14.389-E",
+   "numero_base": 14389,
+   "data_ato": "2012-07-27",
+   "orgao": "|Governadoria / Casa Civil|",
+   "cabecalho": "DECRETO Nº 14.389-E DE 27 DE JULHO DE 2012",
+   "ementa": "Abre no Orçamento Fiscal e da Seguridade Social, Crédito Suplementar por Convênio em favor de órgão (s) do Estado de Roraima para reforço de dotações constantes da lei orçamentária vigente"
+  },
+  {
+   "pagina": 3,
+   "especie": "Decretos",
+   "tipo": "Decreto orçamentário (créditos)",
+   "rotina": "",
+   "numero": "14.390-E",
+   "numero_base": 14390,
+   "data_ato": "2012-07-27",
+   "orgao": "|Governadoria / Casa Civil|",
+   "cabecalho": "DECRETO Nº 14.390-E DE 27 DE JULHO DE 2012",
+   "ementa": "Abre no Orçamento Fiscal e da Seguridade Social, Crédito Suplementar por Superávit Financeiro em favor de órgão (s) do Estado de Roraima para reforço de dotações constantes da lei orçamentária vigente"
+  },
+  {
+   "pagina": 3,
+   "especie": "Decretos",
+   "tipo": "Decreto orçamentário (créditos)",
+   "rotina": "",
+   "numero": "14.391-E",
+   "numero_base": 14391,
+   "data_ato": "2012-07-27",
+   "orgao": "|Governadoria / Casa Civil|",
+   "cabecalho": "DECRETO Nº 14.391-E DE 27 DE JULHO DE 2012",
+   "ementa": "Abre no Orçamento Fiscal e da Seguridade Social, Crédito Suplementar por Excesso de Arrecadação em favor de órgão (s) do Estado de Roraima para reforço de dotações constantes da lei orçamentária vigente"
+  },
+  {
+   "pagina": 3,
+   "especie": "Decretos",
+   "tipo": "Decreto orçamentário (créditos)",
+   "rotina": "",
+   "numero": "14.392-E",
+   "numero_base": 14392,
+   "data_ato": "2012-07-27",
+   "orgao": "|Governadoria / Casa Civil|",
+   "cabecalho": "DECRETO Nº 14.392-E DE 27 DE JULHO DE 2012",
+   "ementa": "Abre no Orçamento Fiscal e da Seguridade Social, Crédito Suplementar por Anulação em favor de órgão (s) do Estado de Roraima para reforço de dotações constantes da lei orçamentária vigente"
+  }
+ ],
+ "relacoes": []
+}
