@@ -128,3 +128,21 @@ class Gabarito(unittest.TestCase):
         for n, esperado in [("23.267-E", "23267E"), ("39.960-e", "39960E"), ("41610-E", "41610E"),
                             ("274/DETRAN/PRESI", "274"), ("637-P", "637P"), ("2.327", "2327")]:
             self.assertEqual(numero_norm(n), esperado)
+
+
+class PublicacoesExternas(unittest.TestCase):
+    """Leis publicadas fora do DOE (config/publicacoes_externas.csv): o arquivo abre e a conferência as reconhece."""
+
+    def test_arquivo_e_numeracao(self):
+        import externas
+        import numeracao
+        ext = externas.ler()
+        self.assertTrue(any(e["numero"] == 2171 and e["veiculo"] == "Diário da ALE" for e in ext))
+        # sequência sintética de leis de 2025 com a 2.171 faltando no DOE
+        linhas = [("lei", n, f"2025-04-{n - 2150:02d}", f"2025-04-{n - 2150:02d}", "1", 1)
+                  for n in range(2160, 2180) if n not in (2171, 2175)]
+        datas = [f"2025-04-{d:02d}" for d in range(1, 31)]
+        r = numeracao.calcular(linhas, datas, externas=ext)
+        sit = {x["numero"]: x["situacao"] for x in r["lacunas"]}
+        self.assertEqual(sit[2171], "fora_do_doe")
+        self.assertEqual(sit[2175], "nao_localizado")

@@ -9,6 +9,9 @@ ou o e-mail marcio.janio.campos.azevedo@gmail.com.
 ---
 
 ## 31/12/2026
+- **Leis publicadas no Diário da Assembleia:** leis promulgadas pela Assembleia Legislativa (veto rejeitado ou sanção
+  tácita) aparecem no Ementário com o veículo e a data de publicação e o link da ficha no SAPL, marcadas como "fora do
+  Diário Oficial do Executivo". A lista fica em uma planilha (config/publicacoes_externas.csv) que abre no Excel.
 - **Nova aba "Créditos orçamentários":** os decretos que abrem créditos, remanejam dotações ou aprovam o QDD saíram
   do Ementário de normas, que ficou mais enxuto. As normas sobre a execução do orçamento (programação financeira,
   limitação de empenho, encerramento do exercício) continuam no Ementário.
