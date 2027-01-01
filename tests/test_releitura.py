@@ -50,6 +50,28 @@ class Votacao(unittest.TestCase):
         self.assertIn("Governador", [w[-1] for w in releitura.combinar(leit)])
 
 
+class Documentos(unittest.TestCase):
+    """CPF e CNPJ (números fictícios de praxe): vale a leitura em que o dígito verificador confere."""
+    def ler(self, *formas):
+        nomes, leituras = ["t230", "b300", "t200", "pp", "antiga"], {}
+        for nome, linha in zip(nomes, formas):
+            x, leituras[nome] = 1000, []
+            for t in linha.split():
+                leituras[nome].append([0, 0, 0, x, 2000, 24 * len(t), 60, 80, t])
+                x += 24 * len(t) + 30
+        return " ".join(w[8] for w in sorted(releitura.combinar(leituras), key=lambda w: w[3]))
+
+    def test_vence_o_numero_valido(self):
+        self.assertEqual(self.ler("CPF 529.982.247-26", "CPF 529.982.247-26", "CPF 529,982.247-25", "CPF 529.982.241-25"), "CPF 529.982.247-25")
+        self.assertEqual(self.ler("CGC 11.222.333/0001 81", "CGC 11.222.333/000181", "CGC 11.222.333/0001-81"), "CGC 11.222.333/0001-81")
+
+    def test_numero_lido_como_letras(self):
+        self.assertIn("529.982.247-25", self.ler("aIzaaoxxTITAZS", "TIGA72.202-49x", "MGxA72202ADxxx", "529.982.247-25", "529.982.247-25"))
+
+    def test_numero_sem_digito_certo_fica_como_foi_lido(self):  # erro do próprio diário: nada é "consertado"
+        self.assertEqual(self.ler("CPF 529.982.247-26", "CPF 529.982.247-26", "CPF 529.982.247-26"), "CPF 529.982.247-26")
+
+
 class OrdemDeLeitura(unittest.TestCase):
     def pagina(self, torta=0.0):
         ps = []

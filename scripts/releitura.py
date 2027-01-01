@@ -7,8 +7,9 @@ Aqui cada página escaneada é lida de novo por programas diferentes (as "leitur
 por palavra, pela posição na página: fica a forma com mais apoio, que soma os votos das leituras (com a confiança de cada
 uma) e pontos para palavra que existe nos diários digitais (config/vocabulario.txt.xz). O texto antigo também vota. Nada é
 inventado: toda palavra do resultado foi lida na imagem por pelo menos um dos programas. A única correção é a do "rn" que
-todos leram como "m": "Femandes" não existe, "Fernandes" existe. Página que já nasceu digital
-(quase todas de 2006 e 2007) fica como está: o texto dela é o original, e reler a imagem só pioraria.
+todos leram como "m": "Femandes" não existe, "Fernandes" existe. Nos números de CPF e CNPJ, vale a leitura em que o dígito
+verificador confere. Página que já nasceu digital (quase todas de 2006 e 2007) fica como está: o texto dela é o original, e
+reler a imagem só pioraria.
 
 Etapas:
   python scripts/releitura.py ler ANO PARTE PASTA         lê os PDFs de PASTA/pdfs; grava leituras-ANO-PARTE.jsonl.xz
@@ -363,7 +364,110 @@ def combinar(leituras, trocas=None):
     grades = {k: Grade(v) for k, v in leituras.items() if v}
     if len(outras) >= 2:
         res = [w for w in res if not _ruido(w, grades)]
-    return [w[:TXT] + [_rn(w[TXT])] for w in _acrescentar(res, leituras, grades, partida)]
+    res = [w[:TXT] + [_rn(w[TXT])] for w in _acrescentar(res, leituras, grades, partida)]
+    return _documentos(res, leituras)
+
+
+# ---------------------------------------------------------------- CPF e CNPJ
+def _resto11(digitos, pesos):
+    r = sum(int(d) * p for d, p in zip(digitos, pesos)) % 11
+    return 0 if r < 2 else 11 - r
+
+
+def cpf_valido(d):
+    return len(d) == 11 and len(set(d)) > 1 and all(int(d[n]) == _resto11(d, range(n + 1, 1, -1)) for n in (9, 10))
+
+
+def cnpj_valido(d):
+    pesos = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+    return len(d) == 14 and len(set(d)) > 1 and int(d[12]) == _resto11(d, pesos[1:]) and int(d[13]) == _resto11(d, pesos)
+
+
+_D, _SEP = r"[\dOoQIl|SBZ]", r"([ .,:/\\|–—-]{0,3}?)"
+RX_DOCUMENTOS = [
+    (re.compile(rf"(?<!\d)({_D}{{3}}){_SEP}({_D}{{3}}){_SEP}({_D}{{3}}){_SEP}({_D}{{2}})(?![\dA-Za-z])"), cpf_valido, 2, 9,
+     lambda d: f"{d[:3]}.{d[3:6]}.{d[6:9]}-{d[9:]}"),
+    (re.compile(rf"(?<!\d)({_D}{{2}}){_SEP}({_D}{{3}}){_SEP}({_D}{{3}}){_SEP}({_D}{{4}}){_SEP}({_D}{{2}})(?![\dA-Za-z])"), cnpj_valido, 3, 12,
+     lambda d: f"{d[:2]}.{d[2:5]}.{d[5:8]}/{d[8:12]}-{d[12:]}"),
+]
+LETRA_POR_DIGITO = str.maketrans("OoQIl|SBZ", "000111582")
+
+
+def _documentos_lidos(palavras):
+    """CPF e CNPJ com dígito verificador certo nas linhas de uma leitura: [(forma oficial, x0, y0, x1, y1)]."""
+    linhas, fora = collections.defaultdict(list), []
+    for w in palavras:
+        linhas[tuple(w[:X])].append(w)
+    for ln in linhas.values():
+        ln.sort(key=lambda w: w[X])
+        t, inicios = "", []
+        for w in ln:
+            inicios.append(len(t))
+            t += w[TXT] + " "
+        for rx, valido, sinais, digitos, forma in RX_DOCUMENTOS:
+            for m in rx.finditer(t):
+                g = m.groups()
+                d = "".join(g[::2])
+                # pontuação de documento ou a palavra antes do número: um total qualquer de 11 algarismos não serve
+                pista = re.search(r"(?i)CPF|CIC|CNPJ|CGC|C\.?G\.?C|C\.?P\.?F", t[max(0, m.start() - 25):m.start()])
+                if (sum(c.isdigit() for c in d) < digitos or not valido(d.translate(LETRA_POR_DIGITO))
+                        or sum(bool(s.strip()) for s in g[1::2]) < sinais and not pista):
+                    continue
+                usadas = ln[bisect.bisect_right(inicios, m.start()) - 1:bisect.bisect_right(inicios, m.end() - 1)]
+                fora.append((forma(d.translate(LETRA_POR_DIGITO)), min(w[X] for w in usadas), min(w[Y] for w in usadas),
+                             max(w[X] + w[LA] for w in usadas), max(w[Y] + w[AL] for w in usadas)))
+    return fora
+
+
+def _documentos(res, leituras):
+    """CPF e CNPJ têm dígito verificador: se alguma leitura traz ali um número válido e o resultado não, vale o dela."""
+    lugares = []  # [(caixa, votos por documento)]
+    for palavras in leituras.values():
+        for doc, x0, y0, x1, y1 in _documentos_lidos(palavras):
+            cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+            for (a0, b0, a1, b1), votos in lugares:
+                if a0 < cx < a1 and b0 < cy < b1:
+                    votos[doc] += 1
+                    break
+            else:
+                lugares.append(((x0, y0, x1, y1), collections.Counter({doc: 1})))
+    if not lugares:
+        return res
+    ordem, tirar, por, novas = {id(w): n for n, w in enumerate(res)}, set(), {}, []
+    grade = Grade(res)
+    for (x0, y0, x1, y1), votos in lugares:
+        caixa = [0, 0, 0, x0, y0, x1 - x0, y1 - y0, 95, ""]
+        doc, n = votos.most_common(1)[0]
+        dentro = []
+        for w in grade.perto(caixa, x1 - x0, y1 - y0):
+            lado = (min(x1, w[X] + w[LA]) - max(x0, w[X])) / max(1, w[LA])
+            alto = (min(y1, w[Y] + w[AL]) - max(y0, w[Y])) / max(1, min(w[AL], y1 - y0))
+            letras = re.sub(r"[\W\d_]", "", w[TXT])
+            if lado > 0.5 and alto > 0.5 and id(w) not in tirar and (
+                    any(c.isdigit() for c in w[TXT]) or len(letras) < 3 or n > 1 or nota(w[TXT]) != 1):  # número lido como "aIzaao"
+                dentro.append(w)
+        dentro.sort(key=lambda w: w[X])
+        ja = [d[0] for d in _documentos_lidos([[0, 0, 0, *w[X:]] for w in dentro])]
+        atual = " ".join(w[TXT] for w in dentro)
+        ja_esta = re.compile(re.escape(doc) + r"(?!\d)")
+        if (ja_esta.search(atual) or any(d != doc and votos[d] >= n for d in ja) or sum(c.isdigit() for c in atual) > 1.6 * len(doc)
+                or any(ja_esta.search(w[TXT]) for w in grade.perto(caixa, 300, y1 - y0))):
+            continue
+        antes = re.match(r"^\D*[A-Za-zÀ-ú]{2}\D*(?=\d)|", dentro[0][TXT])[0] if dentro else ""  # "CPF:446..."
+        depois = re.search(r"[\W_]*$", dentro[-1][TXT])[0].strip("-–—./") if dentro else ""
+        nova = [*(dentro[0][:X] if dentro else (0, 0, 0)), *caixa[X:CONF], 95, f"{antes}{doc}{depois}"]
+        tirar.update(id(w) for w in dentro)
+        if dentro:
+            por[min(ordem[id(w)] for w in dentro)] = nova
+        else:
+            novas.append(nova)
+    saida = []
+    for n, w in enumerate(res):
+        if n in por:
+            saida.append(por.pop(n))
+        if id(w) not in tirar:
+            saida.append(w)
+    return saida + novas
 
 
 def _ruido(w, grades):
