@@ -9,10 +9,29 @@ ou o e-mail marcio.janio.campos.azevedo@gmail.com.
 ---
 
 ## 31/12/2026
+- **Leis e decretos do ano em PDF:** a aba Download ganhou três linhas: leis ordinárias, leis complementares e decretos
+  normativos. Escolha o ano e baixe um arquivo no padrão do Extrato, com número, data e ementa de cada norma e botões
+  para ler o texto e abrir a publicação original (Diário Oficial, Diário da Assembleia ou SAPL). No fim, o arquivo lista
+  os números do ano que o site ainda não localizou, com link para a ficha na Assembleia.
+- **Links de normas que não mudam:** o endereço de cada norma agora traz o número e o ano, como `#norma-lei-2455-2026`.
+  O anterior usava um número interno que mudava quando entrava no site uma norma mais antiga, e um link guardado podia
+  abrir outra norma.
+- **Ementas mais fáceis de ler:** saíram pedaços da página que grudavam nelas (cabeçalho do diário, assinatura, texto da
+  outra coluna), as palavras partidas ("provi- dências") foram refeitas e ementas longas, antes cortadas, aparecem
+  inteiras. Vale para o Ementário, os Créditos e os novos arquivos.
+- **Ementário sem atos de pessoal militar:** cerca de 280 decretos sobre um militar determinado (reserva, reforma,
+  promoção, convocação) estavam como "normativos" e passaram a "Decreto de pessoal". Continuam na Pesquisa geral.
+- **Leis de municípios identificadas:** 31 leis municipais publicadas no Diário do Estado aparecem com a marca "lei
+  municipal" e ficam separadas das estaduais nos novos arquivos.
+- **Três leis de 2003 corrigidas:** as de nº 377 e 380 apareciam com os números 2 e 11, e a nº 378 estava escondida como
+  se fosse uma republicação.
+- **Aviso nos textos longos:** de normas muito extensas, como as leis orçamentárias, o site guarda só o começo do texto.
+  Agora ele avisa e dá o link para a íntegra no diário.
 - **Mais 62 leis publicadas no Diário da Assembleia** entraram no Ementário: 26 que aguardavam conferência manual e 36
   que o robô não tinha localizado, em parte porque a ficha do SAPL traz a data de publicação errada ou não informa o
   veículo. Agora são 363, cada uma conferida no PDF do Diário da ALE, e as leis estaduais (ordinárias e complementares)
-  sem publicação localizada caíram de 232 para 170.
+  sem publicação localizada caíram de 232 para 170. Essa conta só olha de 2003 em diante e os períodos com diários no
+  acervo. Somando o resto, principalmente 1998 a 2002, faltam 483 números: 382 de leis ordinárias e 101 de complementares.
 - **Correção na Lei nº 1.644/2022:** a observação dizia que ela foi promulgada pelo 1º Vice-Presidente da Assembleia.
   No Diário da ALE, quem assina é o Presidente.
 - **Pesquisa muito mais rápida:** o site passou a pedir ao servidor, de uma vez, só o que cada busca precisa. Antes eram
