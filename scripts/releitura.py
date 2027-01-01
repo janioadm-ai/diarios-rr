@@ -561,7 +561,7 @@ def montar(palavras, larg, alt):
             if esquerda(a) and not esquerda(b):  # texto seguido por cima do espaço entre as colunas
                 invade = a[X] + a[LA] - meio(a) > fim_esq + 0.5 * h or b[X] - meio(b) < ini_dir - 0.5 * h
                 menor = min(a[AL], b[AL])
-                atravessa |= (invade or menor > 1.6 * h) and b[X] - a[X] - a[LA] < max(0.8 * h, 0.45 * menor)
+                atravessa |= (invade or menor > 1.4 * h) and b[X] - a[X] - a[LA] < max(0.8 * h, 0.6 * menor)
         atravessa |= any(w[X] + 0.15 * w[LA] < meio(w) < w[X] + 0.85 * w[LA] and len(chave(w[TXT])) > 2 for w in linha)
         (inteiras if atravessa else resto).append(linha)
     resto = [w for linha in resto for w in linha]
