@@ -6,7 +6,8 @@ escâner da Imprensa Oficial e cheio de erros ("PORLARIA", "LEI N* 289", nomes t
 Aqui cada página escaneada é lida de novo por programas diferentes (as "leituras"), e as leituras são combinadas palavra
 por palavra, pela posição na página: fica a forma com mais apoio, que soma os votos das leituras (com a confiança de cada
 uma) e pontos para palavra que existe nos diários digitais (config/vocabulario.txt.xz). O texto antigo também vota. Nada é
-inventado: toda palavra do resultado foi lida na imagem por pelo menos um dos programas. Página que já nasceu digital
+inventado: toda palavra do resultado foi lida na imagem por pelo menos um dos programas. A única correção é a do "rn" que
+todos leram como "m": "Femandes" não existe, "Fernandes" existe. Página que já nasceu digital
 (quase todas de 2006 e 2007) fica como está: o texto dela é o original, e reler a imagem só pioraria.
 
 Etapas:
@@ -197,6 +198,30 @@ def chave(t):
     return sem_acento(re.sub(r"[^\w$%]", "", t))
 
 
+# letras que o papel gasto confunde: "rn" parece "m", "cl" parece "d", "ri" parece "n"
+CONFUSOES = [("rn", "m"), ("cl", "d"), ("ri", "n"), ("ii", "u"), ("vv", "w"), ("li", "h")]
+
+
+def _desenho(k):
+    """A palavra como ela se parece no papel: "fernandes" e "femandes" dão o mesmo desenho."""
+    for letras, parece in CONFUSOES:
+        k = k.replace(letras, parece)
+    return k
+
+
+def _rn(palavra):
+    """"Femandes" e "Govemo" não existem: no papel está "rn". Só troca quando a forma lida não existe e a outra existe."""
+    if len(palavra) < 5 or "m" not in palavra or re.search(r"\d", palavra):
+        return palavra
+    for m in RX_LETRAS.finditer(palavra):
+        w = m.group(0)
+        if len(w) >= 5 and not conhecida(w):
+            for i, letra in enumerate(w):
+                if letra == "m" and conhecida(w[:i] + "rn" + w[i + 1:]):
+                    return palavra[:m.start()] + w[:i] + "rn" + w[i + 1:] + palavra[m.end():]
+    return palavra
+
+
 def nota(t):
     """0 a 1: parte das letras que está em palavras conhecidas. None = tem número (o vocabulário não opina)."""
     if re.search(r"\d", t):
@@ -270,7 +295,8 @@ def _votar(cand, trocas=None):
     for (ps, nome), k in zip(cand, chaves):
         votos[k] += _peso(VOTO, nome, ps)
     total = sum(votos.values())
-    melhor, corte = partida, votos[partida] / total + (nota0 or 0) + MARGEM
+    apoio0 = votos[partida] / total + (nota0 or 0)
+    melhor, corte = partida, apoio0 + MARGEM
     for t, k in zip(textos[1:], chaves[1:]):
         n = nota(t)
         if not k or k == partida:
@@ -283,7 +309,7 @@ def _votar(cand, trocas=None):
         if not 0.6 * len(partida) - 1 <= len(k) <= 1.5 * len(partida) + 2:
             continue
         pontos = votos[k] / total + (n or 0)
-        if pontos > corte:
+        if pontos > corte or (n == 1 and nota0 != 1 and melhor == partida and pontos > apoio0 and _desenho(k) == _desenho(partida)):
             melhor, corte = k, pontos
     # entre as leituras que deram a palavra vencedora, a grafia (acento, pontuação, espaço) também vai a voto
     grafias, dono = collections.Counter(), {}
@@ -337,7 +363,7 @@ def combinar(leituras, trocas=None):
     grades = {k: Grade(v) for k, v in leituras.items() if v}
     if len(outras) >= 2:
         res = [w for w in res if not _ruido(w, grades)]
-    return _acrescentar(res, leituras, grades, partida)
+    return [w[:TXT] + [_rn(w[TXT])] for w in _acrescentar(res, leituras, grades, partida)]
 
 
 def _ruido(w, grades):

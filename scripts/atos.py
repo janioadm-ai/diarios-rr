@@ -329,7 +329,19 @@ ANTIGO_ATE = "2008"
 # siglas daquele tempo -> órgão que hoje responde pelo assunto (os nomes dos filtros do site)
 SIGLAS_ANTIGAS = {"SECD": "SEED", "SEAD": "SEGAD", "SOSP": "SEINF", "SEOSP": "SEINF", "SEAAB": "SEADI", "SEAPA": "SEADI",
                   "PROGE": "PGE", "FEMACT": "FEMARH", "IPEM": "IPEM", "TCE": "Tribunal de Contas", "CORREGEPOL": "Polícia Civil",
-                  "CIVIL": "Governadoria / Casa Civil"}
+                  "CIVIL": "Governadoria / Casa Civil", "DER": "SEINF"}  # DER: extinto em 2002 (Lei nº 332), absorvido pelas Obras
+# quem assina diz o órgão quando o cabeçalho não traz sigla ("O PROCURADOR-GERAL DE JUSTIÇA..., no uso de suas atribuições")
+_SEC = r"SECRETARI[OA] (?:DE ESTADO |ESTADUAL )?(?:D[AEO]S? )?(?:ESTADO D[AE] )?"
+AUTORIDADES = [(re.compile(rx), orgao) for rx, orgao in [
+    (r"PROCURADORA?\W{1,3}GERAL D[EA] JUSTICA", "Ministério Público"), (r"PROCURADORA?\W{1,3}GERAL D[OE] ESTADO", "PGE"),
+    (r"PRESIDENTE D[OA] (?:EGREGIO |COLENDO )?TRIBUNAL DE CONTAS", "Tribunal de Contas"),
+    (r"PRESIDENTE D[OA] (?:EGREGIO |COLENDO )?TRIBUNAL DE JUSTICA", "Tribunal de Justiça"),
+    (r"PRESIDENTE DA (?:MESA DA )?ASSEMBLEIA", "Assembleia Legislativa"), (r"DEFENSORA? PUBLIC[OA]\W{1,3}GERAL", "Defensoria Pública"),
+    (_SEC + "FAZENDA", "SEFAZ"), (_SEC + "SAUDE", "SESAU"), (_SEC + "ADMINISTRACAO", "SEGAD"), (_SEC + "EDUCACAO", "SEED"),
+    (_SEC + "SEGURANCA", "SESP"), (_SEC + "JUSTICA", "SEJUC"), (_SEC + "AGRICULTURA", "SEADI"), (_SEC + "(?:OBRAS|INFRA)", "SEINF"),
+    (_SEC + "PLANEJAMENTO", "SEPLAN"), (_SEC + "TRABALHO", "SETRABES"),
+    (r"COMANDANTE\W{1,3}GERAL D[AO] POLICIA MILITAR", "Polícia Militar"), (r"COMANDANTE\W{1,3}GERAL DO CORPO DE BOMBEIROS", "Corpo de Bombeiros"),
+]]
 # repartições internas: sozinhas, não dizem de que órgão é a portaria
 SIGLAS_INTERNAS = {"GAB", "GABINETE", "DEPLAF", "DPAF", "DPLAF", "DEPAF", "DCCP", "DRH", "CPG", "DCE", "PRES", "PRESI",
                    "PRESIDENCIA", "UGAM", "CPL", "DAF", "DEO", "DEIT", "CONJUNTA", "DIRETORIA"}
@@ -400,8 +412,11 @@ VERBO_HOJE = {"NOME": "NOMEAR", "NONE": "NOMEAR", "EXONER": "EXONERAR", "DISPENS
               "FIX": "FIXA", "REGULAMENT": "REGULAMENTA", "ESTABELEC": "ESTABELECE", "DELEG": "DELEGA", "PRORROG": "PRORROGA",
               "ALTER": "ALTERA", "REVOG": "REVOGA", "DENOMIN": "DECLARA A DENOMINACAO", "HOMOLOG": "APROVA A HOMOLOGACAO"}
 RX_SUJEIRA_INICIO = re.compile(r"^\W*(?:\w{1,2}\W+)?(?=[A-Z]{3})")
-RX_NORMA_ANTIGA = re.compile(NORMATIVO_INICIO.pattern + r"|^(?:INTRODUZ|REDUZ|CONCEDE|AUTORIZA|TRANSFORMA|EXTINGUE|ACRESCE|INCLUI|SUSPENDE|DETERMINA|"
-                             r"MODIFICA|DA |TORNA|ESTENDE|CRIAD|AMPLIA|ADOTA|TRANSFERE|RATIFICA|HOMOLOGA|DENOMINA|ORGANIZA|IMPLANTA|PROIBE|OBRIGA)")
+RX_NORMA_ANTIGA = re.compile(NORMATIVO_INICIO.pattern + r"|^(?:INTRODUZ|REDUZ|CONCEDE|AUTORIZA|TRANSFORMA|EXTINGUE|ACRESCE|INCLUI|EXCLUI|"
+                             r"SUSPENDE|DETERMINA|MODIFICA|DA |TORNA|ESTENDE|CRIAD|AMPLIA|ADOTA|TRANSFERE|RATIFICA|RETIFICA|HOMOLOGA|DENOMINA|"
+                             r"ORGANIZA|IMPLANTA|PROIBE|VEDA|OBRIGA|CONVOCA|CREDENCIA|DESCENTRALIZA|CONVALIDA|REAJUSTA|RENOVA|REESTRUTURA|"
+                             r"INSTALA|LIMITA|INCORPORA|ISENTA|QUALIFICA|CONSTITUI|APLICA|ATRIBUI|PERMITE|ANTECIPA|DISPENSA|REGULARIZA|"
+                             r"RESTABELECE|SUBORDINA|SUBSTITUI|TOMBA|FICA TOMBAD|UNIFICA|VINCULA|ABRE|OFICIALIZA|INTERVEM|DECRETA)")
 RX_FICA = re.compile(r"^(?:E|SAO|FICAM?)\s+(" + "|".join(VERBO_HOJE) + r")[AI]D[OA]S?\b")
 RX_CORPO_ANTIGO = re.compile(r"\bGOV\w*\s+(?:D[OEA]\s+)?\w|\bD ?E ?C ?R ?E ?T ?A\b|\bR ?E ?S ?O ?L ?V ?E\b")
 RX_DECRETO_SEM_N = re.compile(r"^\s*\S{1,3}?\s*(?=\d[\d.]{2,5}\s?[-–—]\s?[EP]\b)")
@@ -463,7 +478,23 @@ def _arrumar_antigo(texto, data_edicao):
                 fim = fim[:corpo.start()] + "\n" + fim[corpo.end():]
             return f"{tipo} Nº {num.group(0).rstrip('.,') if siglas else num.group(0)}{'/' + siglas if siglas else ''}{fim}"
         return _data_por_extenso(f"{tipo} Nº {resto}", data_edicao)
-    return RX_LINHA_ANTIGA.sub(troca, texto)
+    return _juntar_data(RX_LINHA_ANTIGA.sub(troca, texto))
+
+
+RX_CAB_SEM_DATA = re.compile(r"^(?:LEI(?: COMPLEMENTAR)?|DECRETO|PORTARIA) Nº \d[^\n]{0,60}$")
+
+
+def _juntar_data(texto):
+    """A data do cabeçalho às vezes cai na linha de baixo: "DECRETO Nº 6.178-E DE 4 DE" / "FEVEREIRO DE 2005"."""
+    linhas = texto.split("\n")
+    for i in range(len(linhas) - 1):
+        cab, prox = linhas[i].rstrip(), linhas[i + 1].strip()
+        if RX_CAB_SEM_DATA.match(cab) and prox and not RX_DATA_CAB.search(cab):
+            junto = f"{cab} {prox}"
+            m = RX_DATA_CAB.search(junto)
+            if m and len(cab) - 14 <= m.start() <= len(cab) + 1 < m.end():
+                linhas[i], linhas[i + 1] = junto[:m.end()], junto[m.end():].strip()
+    return "\n".join(linhas)
 
 
 def _primeira_rotina(D):
@@ -948,11 +979,11 @@ class Extrator:
                 cabs.append((m, "LEI_C" if lei["tipo"] == "Lei complementar" else "LEI"))
                 cabs.sort(key=lambda c: c[0].start())
 
-        atos, secao, k = [], None, 0
+        atos, secao, inicio_secao, k, lidos = [], None, 0, 0, set()
         antigo = bool(data_edicao) and data_edicao < ANTIGO_ATE
         for i, (m, especie) in enumerate(cabs):
             while k < len(marcos) and marcos[k][0] < m.start():
-                secao = marcos[k][1]
+                inicio_secao, secao = marcos[k]
                 k += 1
             fim_seg = cabs[i + 1][0].start() if i + 1 < len(cabs) else len(full)
             cab, sobra = _separar_cabecalho(m.group("tipo"), m.group("resto"))
@@ -1008,7 +1039,7 @@ class Extrator:
             # órgão: sigla no número > (decreto/lei: Governadoria + órgão citado na ementa)
             #        > contratante/signatário no texto > seção do diário
             mapa = {**self.sigla_orgao, **SIGLAS_ANTIGAS} if antigo else self.sigla_orgao
-            siglas = RX_SIGLAS.findall(normalizar(cab))
+            siglas = RX_SIGLAS.findall(re.sub(r"\bGAB\.? ?CIVIL", "GAB/CIVIL", normalizar(cab)) if antigo else normalizar(cab))
             orgaos = [mapa[s] for s in siglas if s in mapa]
             # portaria antiga de órgão sem correspondente (ex.: DER): a seção do diário daria o órgão errado
             sem_mapa = antigo and not orgaos and especie in ("PORTARIA", "PORT_CONJ") and any(
@@ -1019,7 +1050,11 @@ class Extrator:
             if not orgaos and especie not in NUMERADOS:
                 orgaos = [o for o in self.orgao_do_texto(cab + " " + segmento[:900])
                           if o != "Governadoria / Casa Civil"][:2]
-            if not orgaos and secao and not sem_mapa:
+            if antigo and not orgaos and especie in ("PORTARIA", "PORT_CONJ"):
+                quem = normalizar(segmento[:450])
+                orgaos = [o for rx, o in AUTORIDADES if rx.search(quem)][:1]
+            # no diário escaneado, o título da seção (em moldura) muitas vezes não é lido: vale só se estiver por perto
+            if not orgaos and secao and not sem_mapa and not (antigo and m.start() - inicio_secao > 6000):
                 orgaos = [secao]
             if not orgaos:
                 orgaos = self.orgao_do_texto(cab + " " + ementa)[:2]
@@ -1049,6 +1084,12 @@ class Extrator:
                     # (um decreto de verdade logo após uma assinatura tem "O GOVERNADOR..." ou "DECRETA": fica)
             meta_id, npag, _ = pagina_de(m.start())
             numero, numero_base = _numero(cab)
+            # o anexo do decreto repete o cabeçalho dele ("DECRETO Nº 6.512-E DE 27 DE JULHO DE 2005", sem o corpo do ato)
+            este = (especie, numero_norm(numero))
+            if antigo and especie in ("DECRETO", "LEI", "LEI_C") and not lei:
+                if este in lidos and not RX_CORPO_ANTIGO.search(normalizar(segmento[:600])):
+                    continue
+                lidos.add(este)
             atos.append({"especie": ESPECIE_DE[tipo], "tipo": tipo, "rotina": rotina,
                          "numero": numero, "numero_base": numero_base, "numero_norm": numero_norm(numero),
                          "texto": "" if tipo in EMENTARIO and not rotina else None,
