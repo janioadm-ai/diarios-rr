@@ -1,0 +1,152 @@
+# Relê as páginas escaneadas de 1998 a 2007 com vários leitores e combina as leituras (ver scripts/releitura.py).
+# Não toca no site nem nos bancos dos anos: o texto combinado fica no ramo de dados "releitura-dados", para conferência.
+# As leituras de cada página ficam nos arquivos da execução (30 dias); "leituras_de" em config/releitura.json permite
+# combinar de novo as leituras de uma execução anterior, sem ler tudo outra vez.
+name: Reler páginas escaneadas
+
+on:
+  push:
+    branches: [releitura-1998-2007]
+    paths: [config/releitura.json]
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: reler-escaneadas
+  cancel-in-progress: false
+
+jobs:
+  partes:
+    runs-on: ubuntu-latest
+    outputs:
+      partes: ${{ steps.calc.outputs.partes }}
+      anos: ${{ steps.calc.outputs.anos }}
+      leituras_de: ${{ steps.calc.outputs.leituras_de }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: calc
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          c = json.load(open("config/releitura.json"))
+          print("partes=" + json.dumps([{"ano": a, "parte": p, "partes": n} for a, n in c["anos"].items() for p in range(1, n + 1)]))
+          print("anos=" + json.dumps(list(c["anos"])))
+          print("leituras_de=" + str(c["leituras_de"]))
+          PY
+
+  ler:
+    needs: partes
+    if: needs.partes.outputs.leituras_de == ''
+    name: Ler ${{ matrix.p.ano }}, parte ${{ matrix.p.parte }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 14   # deixa vaga para a rotina diária (o limite é de 20 tarefas ao mesmo tempo)
+      matrix:
+        p: ${{ fromJson(needs.partes.outputs.partes) }}
+    env:
+      ANO: ${{ matrix.p.ano }}
+      PARTE: ${{ matrix.p.parte }}
+      PARTES: ${{ matrix.p.partes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar os leitores
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-por > /dev/null
+          pip install -q pymupdf==1.28.2 rapidocr==3.10.1 onnxruntime==1.29.0
+          mkdir -p tessdata_preciso
+          curl -sSfL --retry 5 -o tessdata_preciso/por.traineddata \
+            https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main/por.traineddata
+          echo "711de9dbb8052067bd42f16b9119967f30bada80d57e2ef24f65d09f531adb04  tessdata_preciso/por.traineddata" | sha256sum -c
+          cp /usr/share/tesseract-ocr/5/tessdata/osd.traineddata tessdata_preciso/
+          cp -r /usr/share/tesseract-ocr/5/tessdata/configs tessdata_preciso/
+          tesseract --version | head -1
+      - name: Baixar os diários desta parte
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p trabalho/pdfs
+          gh release view "acervo-$ANO" --json assets --jq '.assets[].name' | grep '^DOE_.*\.pdf$' | LC_ALL=C sort \
+            | awk -v p="$PARTE" -v n="$PARTES" '(NR-1)%n==p-1' > lista.txt
+          wc -l lista.txt
+          while read -r f; do
+            curl -sSfL --retry 6 --retry-delay 10 --retry-all-errors -o "trabalho/pdfs/$f" \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/acervo-$ANO/$f"
+          done < lista.txt
+      - name: Ler as páginas
+        run: python scripts/releitura.py ler "$ANO" "$PARTE" trabalho
+      - uses: actions/upload-artifact@v4
+        with:
+          name: leituras-${{ matrix.p.ano }}-${{ matrix.p.parte }}
+          path: trabalho/leituras-*.jsonl.xz
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+  combinar:
+    needs: [partes, ler]
+    if: always() && needs.partes.result == 'success'
+    name: Combinar ${{ matrix.ano }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        ano: ${{ fromJson(needs.partes.outputs.anos) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: leituras-${{ matrix.ano }}-*
+          path: leituras
+          merge-multiple: true
+          run-id: ${{ needs.partes.outputs.leituras_de || github.run_id }}
+          github-token: ${{ github.token }}
+      - run: python scripts/releitura.py combinar ${{ matrix.ano }} leituras
+      - uses: actions/upload-artifact@v4
+        with:
+          name: textos-${{ matrix.ano }}
+          path: leituras/textos-*.jsonl.xz
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+  guardar:
+    needs: combinar
+    if: always() && needs.combinar.result != 'cancelled'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: textos-*
+          path: textos
+          merge-multiple: true
+      - name: Gravar no ramo de dados
+        run: |
+          ls -la textos
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan dados-novos
+          git rm -rfq --cached .
+          git add -f textos/textos-*.jsonl.xz
+          git commit -qm "Textos relidos das páginas escaneadas (execução $GITHUB_RUN_ID, programa ${GITHUB_SHA::7})"
+          git push -f origin dados-novos:refs/heads/releitura-dados
