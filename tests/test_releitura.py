@@ -50,6 +50,13 @@ class Votacao(unittest.TestCase):
         self.assertIn("Governador", [w[-1] for w in releitura.combinar(leit)])
 
 
+class Coladas(unittest.TestCase):
+    def test_so_separa_o_que_nos_diarios_digitais_vem_separado(self):
+        for lido, certo in (("DASILVA", "DA SILVA"), ("daCosta,", "da Costa,"), ("(DESOUZA)", "(DE SOUZA)"), ("demarço", "de março"),
+                            ("GERALDO", "GERALDO"), ("Década", "Década"), ("MINAS", "MINAS"), ("estruturada", "estruturada"), ("SILVA", "SILVA")):
+            self.assertEqual(releitura.descolar(lido), certo)
+
+
 class Documentos(unittest.TestCase):
     """CPF e CNPJ (números fictícios de praxe): vale a leitura em que o dígito verificador confere."""
     def ler(self, *formas):

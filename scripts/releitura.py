@@ -46,14 +46,28 @@ def sem_acento(t):
     return "".join(c for c in unicodedata.normalize("NFD", t.lower()) if unicodedata.category(c) != "Mn")
 
 
-_conhecidas = None
+_vocabulario = None
+
+
+def _ler_vocabulario():
+    """Linhas do arquivo: "secretaria" (palavra que existe nos diários digitais) ou "dasilva=da silva" (duas palavras coladas)."""
+    global _vocabulario
+    if _vocabulario is None:
+        linhas = lzma.decompress(VOCABULARIO.read_bytes()).decode().split("\n")
+        _vocabulario = (frozenset(w for w in linhas if "=" not in w),
+                        {w: par.index(" ") for w, _, par in (x.partition("=") for x in linhas if "=" in x)})
+    return _vocabulario
 
 
 def conhecidas():
-    global _conhecidas
-    if _conhecidas is None:
-        _conhecidas = frozenset(lzma.decompress(VOCABULARIO.read_bytes()).decode().split("\n"))
-    return _conhecidas
+    return _ler_vocabulario()[0]
+
+
+def descolar(palavra):
+    """"DASILVA" -> "DA SILVA": só pares que, nos diários digitais, aparecem separados pelo menos 100 vezes mais."""
+    m = re.fullmatch(r"(\W*)([^\W\d_]{6,})(\W*)", palavra)
+    onde = m and _ler_vocabulario()[1].get(sem_acento(m[2]))
+    return f"{m[1]}{m[2][:onde]} {m[2][onde:]}{m[3]}" if onde else palavra
 
 
 def conhecida(palavra):
@@ -364,7 +378,7 @@ def combinar(leituras, trocas=None):
     grades = {k: Grade(v) for k, v in leituras.items() if v}
     if len(outras) >= 2:
         res = [w for w in res if not _ruido(w, grades)]
-    res = [w[:TXT] + [_rn(w[TXT])] for w in _acrescentar(res, leituras, grades, partida)]
+    res = [w[:TXT] + [descolar(_rn(w[TXT]))] for w in _acrescentar(res, leituras, grades, partida)]
     return _documentos(res, leituras)
 
 
