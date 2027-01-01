@@ -22,7 +22,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from atos import assinatura_localizadas, recriar_atos  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parent.parent
-ARQUIVOS_REGRAS = ["scripts/atos.py", "scripts/comum.py", "config/classificacao.json"]
+ARQUIVOS_REGRAS = ["scripts/atos.py", "scripts/comum.py", "scripts/numero_diario.py", "config/classificacao.json"]
 
 
 def regras_hash():

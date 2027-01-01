@@ -17,6 +17,16 @@ def norma(tipo, numero, data, ementa="Dispõe sobre o teste", **extra):
             "url_original": f"https://exemplo/{data}.pdf", "url_copia": "", "texto": "", **extra}
 
 
+class Republicacao(unittest.TestCase):
+    def test_mesmo_numero_com_outra_ementa_nao_e_republicacao(self):
+        linhas = [norma("Resolução", "1", "2008-01-15", "Remover, a pedido, a Defensora Pública para a Comarca de Caracaraí"),
+                  norma("Resolução", "1", "2008-02-11", "A Comissão Intergestora Bipartite, em reunião extraordinária, aprova o plano"),
+                  norma("Resolução", "1", "2008-03-01", "A Comissão Intergestora Bipartite, em reuniâo extraordinaria, aprova o piano")]
+        unicas = ementario.deduplicar(linhas)
+        self.assertEqual([u["data_pub"] for u in unicas], ["2008-01-15", "2008-02-11"])
+        self.assertEqual([r["data"] for r in unicas[1]["repub"]], ["2008-03-01"])
+
+
 class Esfera(unittest.TestCase):
     def test_do_estado(self):
         self.assertIsNone(ementario.esfera("Lei ordinária", "LEI Nº 936\n\nInstitui o PAA.\nO GOVERNADOR DO ESTADO DE RORAIMA:\nFaço saber"))

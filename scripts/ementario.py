@@ -301,19 +301,26 @@ def _chave_ato(l):
     return fam, num, l["data_ato"][:4], l.get("esfera")
 
 
+def _mesma_norma(a, b):
+    """Mesmo número no mesmo ano só é republicação se a ementa também for (quase) a mesma: cada conselho tem a sua Resolução
+    nº 1, e o diário às vezes repete por engano o número de um decreto."""
+    x, y = (_sem_acento(l["ementa"] or "").upper()[:200] for l in (a, b))
+    return min(len(x), len(y)) < 25 or SequenceMatcher(None, x, y, autojunk=False).ratio() >= 0.5
+
+
 def deduplicar(linhas):
     """Cruza os diários: cada norma aparece uma vez; as demais publicações viram 'republicações'."""
     linhas.sort(key=lambda x: (x["data_pub"], x["ordem"]))
     unicas, por_chave = [], {}
     for l in linhas:
         k = _chave_ato(l)
-        if k and k in por_chave:
-            base = por_chave[k]
+        base = next((b for b in por_chave.get(k, ()) if _mesma_norma(b, l)), None) if k else None
+        if base:
             base.setdefault("repub", []).append({"edicao": l["edicao"], "data": l["data_pub"], "pagina": l["pagina"],
                                                  "url": l["url_original"], "copia": l["url_copia"]})
             continue
         if k:
-            por_chave[k] = l
+            por_chave.setdefault(k, []).append(l)
         unicas.append(l)
     return unicas
 

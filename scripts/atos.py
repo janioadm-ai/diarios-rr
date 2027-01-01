@@ -21,6 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from comum import Classificador, normalizar  # noqa: E402
+from numero_diario import numerar  # noqa: E402
 
 # ---------------------------------------------------------------- taxonomia (fonte única do site)
 TAXONOMIA = [
@@ -374,7 +375,7 @@ def _data_por_extenso(linha, data_edicao):
     n = normalizar(linha)
     certa = next((x for x in RX_DATA_EXT.finditer(n) if _mes(x.group(2))), None)
     ano_ed, mes_ed = int(data_edicao[:4]), int(data_edicao[5:7])
-    if certa and abs(int(certa.group(3)) - ano_ed) <= 1:
+    if certa and 1988 <= int(certa.group(3)) <= ano_ed:  # data legível: fica, mesmo antiga (ex.: lei de 1992 republicada em 1999)
         return linha
     for m in RX_DATA_TORTA.finditer(linha):
         mes = _mes_parecido(m["mes"], mes_ed)
@@ -389,7 +390,7 @@ def _data_por_extenso(linha, data_edicao):
 
 
 # topo das páginas antigas: "BOA VISTA, 19 DE OUTUBRO DE 2001   Diário Oficial   PÁG. 07"
-RX_TOPO_ANTIGO = re.compile(r"^[^\n]{0,70}(?:BOA\s?VISTA\b[^\n]{0,90}\bP[ÁA]G\b|\bP[ÁA]G\b[^\n]{0,70}BOA\s?VISTA\b)[^\n]{0,40}$", re.I)
+RX_TOPO_ANTIGO = re.compile(r"^[^\n]{0,70}(?:\bVISTA\b[^\n]{0,90}\bP?[ÁA]G\b|\bP?[ÁA]G\b[^\n]{0,70}\bVISTA\b)[^\n]{0,40}$", re.I)
 # "Art. 1º" como sai das páginas escaneadas: "Art.lo -", "Artl" -", "Am. 1º -", "Art. io -"
 RX_ART1_ANTIGO = re.compile(r"^\W{0,4}A[rmn][tifl]{0,2}\W{0,3}\s?(?:[1lIiTt](?:[º°o0*\"'•a9]{1,2}|\b)|[ÉE]º)\W{0,6}\s*", re.M)
 # decreto antigo sem ementa: "Fica nomeada a servidora..." e "Fica criada a Escola..." dizem o mesmo que "Nomear" e "Cria"
@@ -449,6 +450,7 @@ def _arrumar_antigo(texto, data_edicao):
         if not n:
             return m.group(0)
         resto = _arrumar_cab(re.sub(r"(?<=\d),(?=\d{3}\b)", ".", depois[n.end():], count=1))
+        resto = re.sub(r"^(\d[\d.]*)\.(?=(?:de|DE)\b)", r"\1 ", resto)  # "9.804.DE 30 DE JUNHO"
         num = RX_NUM_ANTIGO.match(resto)
         if not num:
             return m.group(0)
@@ -1209,6 +1211,9 @@ def recriar_atos(caminho):
     for ident, texto in con.execute("SELECT id, texto FROM conteudo WHERE instr(texto, char(0))").fetchall():
         con.execute("UPDATE conteudo SET texto = ? WHERE id = ?", (texto.replace("\0", " "), ident))
     con.executescript(ESQUEMA_ATOS)
+    novas, sem = numerar(con)
+    if novas or sem:
+        print(f"{Path(caminho).name}: número do diário recuperado em {novas} edições; {sem} continuam sem número")
     ex, localizadas = Extrator(), leis_localizadas()
     for ed_id, data in con.execute("SELECT id, data FROM edicoes ORDER BY data, id").fetchall():
         leis = _localizadas_da_edicao(con, localizadas, ed_id)
