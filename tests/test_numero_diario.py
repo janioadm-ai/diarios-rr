@@ -51,5 +51,27 @@ class Sequencia(unittest.TestCase):
         self.assertEqual([r[0] for r in con.execute("SELECT edicao FROM edicoes ORDER BY id")], ["41", "42", "43", "44", "45", "46", "47"])
 
 
+class Repetidas(unittest.TestCase):
+    def test_vale_a_copia_da_data_impressa(self):
+        """O diário de 13/07/1998 também está no arquivo de 13/01/1998, e o de 22/04/2002 abre o arquivo do dia 23."""
+        julho = ["DIÁRIO OFICIAL\nBOA VISTA-RR, (SEGUNDA-FEIRA ) 13 DE JULHO DE 1998\n[Nº 1.838\n" + "Atos do Poder Executivo " * 20,
+                 "PORTARIA Nº 1 " * 30, "PORTARIA Nº 2 " * 30]
+        abril = ["DIÁRIO OFICIAL\nBOA VISTA-RR, ( Segunda —\nFeira) 22 DE ABRIL DE 2002\n" + "Atos do Poder Executivo " * 20,
+                 "DECRETO Nº 3 " * 30, "DECRETO Nº 4 " * 30]
+        outro = ["DIÁRIO OFICIAL\nBOA VISTA-RR, ( Terça —\nFeira) 23 DE ABRIL DE 2002\n" + "Atos do Poder Legislativo " * 20, "DECRETO Nº 5 " * 30]
+        con = sqlite3.connect(":memory:")
+        con.executescript("CREATE TABLE edicoes(id INTEGER PRIMARY KEY, data TEXT, edicao TEXT); CREATE TABLE meta(id INTEGER PRIMARY KEY, "
+                          "edicao_id INTEGER, pagina INTEGER); CREATE TABLE conteudo(id INTEGER PRIMARY KEY, texto TEXT);")
+        for ed, (data, paginas) in enumerate([("1998-01-13", julho), ("1998-07-13", julho), ("2002-04-22", abril), ("2002-04-23", abril + outro)], 1):
+            con.execute("INSERT INTO edicoes VALUES (?,?,NULL)", (ed, data))
+            for n, texto in enumerate(paginas, 1):
+                con.execute("INSERT INTO meta VALUES (?,?,?)", (100 * ed + n, ed, n))
+                con.execute("INSERT INTO conteudo VALUES (?,?)", (100 * ed + n, texto))
+        fora = nd.paginas_repetidas(con)
+        self.assertEqual(fora, {1: {101, 102, 103}, 4: {401, 402, 403}})
+        nd.numerar(con, fora)
+        self.assertEqual([r[0] for r in con.execute("SELECT edicao FROM edicoes ORDER BY id LIMIT 2")], [None, "1838"])
+
+
 if __name__ == "__main__":
     unittest.main()

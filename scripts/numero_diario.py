@@ -4,10 +4,19 @@ Até meados de 2016, o número não vinha escrito como "Edição Nº 1234": fica
 "729"), e o site mostrava "DOE nº —". Aqui o topo dá os números candidatos de cada edição, e só vale o que entra na
 sequência: sempre crescente, num passo parecido com o dos dias úteis entre uma edição e outra. Entre dois números
 conferidos, o vão que fecha certinho (de 124 a 127 há duas edições) também é preenchido. O que não fecha fica sem número.
+
+O arquivo repetido não entra na conta: no site da Imprensa Oficial, uns 20 diários de 1998 a 2003 estão em duas datas (o de
+13/07/1998 também está em 13/01/1998) ou vêm junto com o do dia seguinte.
 """
 import collections
 import datetime
+import hashlib
 import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+from comum import normalizar  # noqa: E402
 
 # de dezembro de 2005 a abril de 2006, o número está só no desenho do topo. Pontos conferidos a olho: {data: número}
 CONFERIDOS = {"2005-12-05": 226, "2005-12-30": 244, "2006-01-02": 245, "2006-04-11": 313}
@@ -68,16 +77,59 @@ def sequencia(edicoes):
     return fora
 
 
-def numerar(con):
+MESES = "JANEIRO FEVEREIRO MARCO ABRIL MAIO JUNHO JULHO AGOSTO SETEMBRO OUTUBRO NOVEMBRO DEZEMBRO".split()
+SEMANA = ["SEGUNDA", "TERCA", "QUARTA", "QUINTA", "SEXTA", "SABADO", "DOMINGO"]
+RX_TOPO_DATA = re.compile(r"BOA ?VISTA\W{0,6}(?:RR)?\W{0,8}(SEGUNDA|TERCA|QUARTA|QUINTA|SEXTA|SABADO|DOMINGO)"
+                          r"(?:.{0,45}?\b(\d{1,2})\W? ?DE ([A-Z]{4,9})\.? ?(?:DE)? ?([12]\d{3}))?")
+
+
+def _confere_data(texto, data):
+    """A data impressa no topo da primeira página é a do arquivo? 2 = sim; 1 = só deu para ler o dia da semana; 0 = não."""
+    m = RX_TOPO_DATA.search(re.sub(r"\s+", " ", normalizar((texto or "")[:2500])))
+    if not m or SEMANA.index(m[1]) != datetime.date.fromisoformat(data).weekday():
+        return 0
+    return 2 if m[2] and m[3] in MESES and f"{MESES.index(m[3]) + 1:02d}-{int(m[2]):02d}" == data[5:] else 0 if m[2] else 1
+
+
+def paginas_repetidas(con, ate="2008"):
+    """{edição: páginas que são de outra edição}. Vale a cópia que está na data impressa no diário."""
+    linhas = con.execute("SELECT m.id, e.id, e.data, m.pagina, c.texto FROM edicoes e JOIN meta m ON m.edicao_id = e.id "
+                         "JOIN conteudo c ON c.id = m.id WHERE e.data < ? ORDER BY e.data, e.id, m.pagina", (ate,))
+    paginas, topo, iguais = collections.defaultdict(dict), {}, collections.defaultdict(set)
+    for mid, ed, data, pagina, texto in linhas:
+        topo.setdefault(ed, _confere_data(texto, data))
+        sem_espaco = "".join((texto or "").split())
+        if len(sem_espaco) >= 250:
+            h = hashlib.md5(sem_espaco.encode()).digest()
+            paginas[ed][h] = mid
+            iguais[h].add(ed)
+    pares = collections.Counter((a, b) for eds in iguais.values() if 1 < len(eds) < 6 for a in eds for b in eds if a < b)
+    fora = collections.defaultdict(set)
+    for (a, b), n in pares.items():
+        if n < 2 or n < 0.8 * min(len(paginas[a]), len(paginas[b])):
+            continue
+        sai = a if topo[b] > topo[a] else b
+        fora[sai].update(paginas[sai][h] for h in paginas[a].keys() & paginas[b].keys())
+    return dict(fora)
+
+
+def _so_repetida(con, fora):
+    return {ed for ed, ps in fora.items()
+            if len(ps) >= 0.8 * con.execute("SELECT COUNT(*) FROM meta WHERE edicao_id = ?", (ed,)).fetchone()[0]}
+
+
+def numerar(con, fora=None):
     """Preenche edicoes.edicao das edições sem número. Devolve (quantas ganharam número, quantas continuam sem)."""
     linhas = con.execute("SELECT e.id, e.data, e.edicao, (SELECT c.texto FROM meta m JOIN conteudo c ON c.id = m.id WHERE m.edicao_id = e.id "
                          "AND m.pagina = 1) FROM edicoes e ORDER BY e.data, e.id").fetchall()
     if all((ed or "").strip() for _, _, ed, _ in linhas):
         return 0, 0
+    copias = _so_repetida(con, fora or {})
+    linhas = [x for x in linhas if x[0] not in copias]
     # os números já conhecidos (e os conferidos a olho) entram com peso alto, para a sequência passar por eles
     edicoes = [(data, {int(ed): CERTO} if (ed or "").strip().isdigit() else {CONFERIDOS[data]: CERTO} if data in CONFERIDOS
                 else candidatos(texto or "")) for _, data, ed, texto in linhas]
-    numeros, novas, sem = sequencia(edicoes), 0, 0
+    numeros, novas, sem = sequencia(edicoes), 0, len(copias)
     for i, (ident, _, ed, _) in enumerate(linhas):
         if (ed or "").strip():
             continue

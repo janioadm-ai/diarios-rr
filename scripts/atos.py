@@ -21,7 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
 from comum import Classificador, normalizar  # noqa: E402
-from numero_diario import numerar  # noqa: E402
+from numero_diario import numerar, paginas_repetidas  # noqa: E402
 
 # ---------------------------------------------------------------- taxonomia (fonte única do site)
 TAXONOMIA = [
@@ -1305,9 +1305,11 @@ def _inserir_edicao(con, ed_id, data, atos):
                     (ident, a["cabecalho"], a["ementa"], a["corpo"]))
 
 
-def _paginas(con, ed_id):
-    return con.execute("SELECT m.id, m.pagina, c.texto FROM meta m JOIN conteudo c ON c.id = m.id "
-                       "WHERE m.edicao_id = ? ORDER BY m.pagina", (ed_id,)).fetchall()
+def _paginas(con, ed_id, repetidas=None):
+    """Páginas da edição em ordem, sem as que são cópia de outra edição (ver numero_diario.paginas_repetidas)."""
+    fora = (repetidas or {}).get(ed_id, ())
+    return [p for p in con.execute("SELECT m.id, m.pagina, c.texto FROM meta m JOIN conteudo c ON c.id = m.id "
+                                   "WHERE m.edicao_id = ? ORDER BY m.pagina", (ed_id,)) if p[0] not in fora]
 
 
 # famílias com numeração sequencial no ano: (família, sufixo, salto máximo dentro da mesma sequência)
@@ -1354,7 +1356,7 @@ def _localizadas_da_edicao(con, localizadas, ed_id):
     return localizadas.get(url, ())
 
 
-def conferir_numeracao(con, ex, ano, localizadas={}):
+def conferir_numeracao(con, ex, ano, localizadas={}, repetidas=None):
     """Toda lacuna na numeração é procurada no texto completo dos diários do ano. Se o cabeçalho for achado, a
     edição é relida com esse número 'forçado' e o ato entra. O que não for achado fica em 'lacunas'."""
     falta = _lacunas(_sequencias(con))
@@ -1375,7 +1377,7 @@ def conferir_numeracao(con, ex, ano, localizadas={}):
     recuperados = 0
     for ed_id, forcar in sorted(por_edicao.items()):
         data = con.execute("SELECT data FROM edicoes WHERE id=?", (ed_id,)).fetchone()[0]
-        paginas = _paginas(con, ed_id)
+        paginas = _paginas(con, ed_id, repetidas)
         leis = _localizadas_da_edicao(con, localizadas, ed_id)
         antigos = ex.extrair_edicao(paginas, data, localizadas=leis)
         novos = ex.extrair_edicao(paginas, data, forcar=sorted(forcar), localizadas=leis)
@@ -1418,15 +1420,18 @@ def recriar_atos(caminho):
     for ident, texto in con.execute("SELECT id, texto FROM conteudo WHERE instr(texto, char(0))").fetchall():
         con.execute("UPDATE conteudo SET texto = ? WHERE id = ?", (texto.replace("\0", " "), ident))
     con.executescript(ESQUEMA_ATOS)
-    novas, sem = numerar(con)
+    repetidas = paginas_repetidas(con)
+    if repetidas:
+        print(f"{Path(caminho).name}: {len(repetidas)} edições com páginas de outra data ({sum(map(len, repetidas.values()))} páginas)")
+    novas, sem = numerar(con, repetidas)
     if novas or sem:
         print(f"{Path(caminho).name}: número do diário recuperado em {novas} edições; {sem} continuam sem número")
     ex, localizadas = Extrator(), leis_localizadas()
     for ed_id, data in con.execute("SELECT id, data FROM edicoes ORDER BY data, id").fetchall():
         leis = _localizadas_da_edicao(con, localizadas, ed_id)
-        _inserir_edicao(con, ed_id, data, ex.extrair_edicao(_paginas(con, ed_id), data, localizadas=leis))
+        _inserir_edicao(con, ed_id, data, ex.extrair_edicao(_paginas(con, ed_id, repetidas), data, localizadas=leis))
     ano = int(re.search(r"(\d{4})", Path(caminho).stem).group(1)) if re.search(r"(\d{4})", Path(caminho).stem) else 0
-    rec, nao = conferir_numeracao(con, ex, ano, localizadas)
+    rec, nao = conferir_numeracao(con, ex, ano, localizadas, repetidas)
     total = con.execute("SELECT COUNT(*) FROM atos").fetchone()[0]
     print(f"{Path(caminho).name}: {total} atos; conferência da numeração: {rec} recuperados, {nao} não localizados")
     con.execute("INSERT INTO atos_busca(atos_busca) VALUES('optimize')")
