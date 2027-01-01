@@ -524,13 +524,14 @@ def _juntar_partido(texto):
         partes = []
         for parte in linhas[i + 1:i + 11]:
             parte = parte.strip()
-            if len(parte) > 32 or re.match(r"[\"“]|[OA] GOVERNADOR|Abre|ABRE|Art", parte):
+            if len(parte) > 45 or re.match(r"[\"“]|[OA] GOVERNADOR|Abre|ABRE|Art", parte):
                 break
             partes.append(parte)
             junto = " ".join(p for p in partes if p)
-            if re.search(r"\d.*\b(?:19|20)\d\d\W*$", junto) or re.match(r"(?i)DE (?:19|20)\d\d\b.*\bDE [A-ZÇ]{4,}$", junto):
-                junto = re.sub(r"(?i)^(DE (?:19|20)\d\d)\W+(.*)$", r"\2 \1.", junto)  # "DE 2004." / "N°6114-E DE 17 DE DEZEMBRO"
-                junto = re.sub(r"^(?:IV|W|M|H|N[s*])\W{0,2}\s?(?=\d)", "N° ", junto)
+            if re.search(r"\d.*\b(?:19|20)\d\d\W*$", junto) or re.match(r"(?i)(?:DE )?(?:19|20)\d\d\W.*\bDE [A-ZÇ]{4,}(?: DE)?$", junto):
+                # o ano subiu: "DE 2004." / "N°6114-E DE 17 DE DEZEMBRO"; "2004." / "N°6125-E DE 23 DE" / "DEZEMBRO" / "DE"
+                junto = re.sub(r"(?i)^(?:DE )?((?:19|20)\d\d)\W+(.*?)(?: DE)?$", r"\2 DE \1.", junto)
+                junto = re.sub(r"^(?:[iIlTJ]?V|W|M|H|N[a-z*])[\W_º]{0,3}\s?(?=[\dI])", "N° ", junto)
                 if re.match(r"N\W{0,4}(?:[º°o]\W{0,3})?\s*\d", junto):
                     linhas[i:i + 1 + len(partes)] = [f"DECRETO {junto}"] + [""] * len(partes)
                 break
