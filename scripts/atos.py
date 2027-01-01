@@ -441,6 +441,9 @@ RX_DECRETO_SEM_N = re.compile(r"^\s*\S{1,3}?\s*(?=\d[\d.]{2,5}\s?[-–—]\s?[EP
 
 def _num_decreto(t):
     """Número do decreto como sai hoje: "2614 — E", "2635 E", "2004E", "1-869-E" e "2121-6 de" viram "2614-E", "2635-E"..."""
+    t = re.sub(r"^\d\s(?=\d(?:\s?[.,:]\s?|\s?)\d\s?\d\s?\d\s?[-–—_]\s?E\b)", "", t)  # "2 5.662-E": o 2 é o "º"
+    t = re.sub(r"^([1-9])(\s?[.,:;]{0,2}\s?)([\dIlO|!])\s?([\dIlO|!])\s?([\dIlO|!])\s?[-–—_]\s?E\b",  # "4 . 6 9 8-E", "4.,187-E", "5.6I7-E"
+               lambda m: f"{m[1]}{'.' if m[2] else ''}{re.sub('[Il|!]', '1', m[3] + m[4] + m[5]).replace('O', '0')}-E", t)
     t = re.sub(r"^(\d)[-,](?=\d{3}\b)", r"\1.", t)
     t = re.sub(r"^(\d)\s+(?=\d{3}\s*[-–—]*\s*E\b)", r"\1.", t)  # "2 614-E"
     t = re.sub(r"^(\d[\d.]*)\s*[-–—]+\s*[FÉ]?([EPep])(?=de\b|DE\b|\W|$)", lambda m: f"{m[1]}-{m[2].upper()}", t)

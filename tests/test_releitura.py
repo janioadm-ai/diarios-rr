@@ -133,6 +133,9 @@ class CabecalhosAntigos(unittest.TestCase):
         ("2001-10-19", "SETRABES PORTARIA N.º 393/01", "PORTARIA Nº 393/01/SETRABES"),
         ("2003-06-27", "LEI N.2 377 DE 26 DE JUNHO DE 2003.", "LEI Nº 377 DE 26 DE JUNHO DE 2003."),  # "º" lido como 2
         ("2002-04-19", "PORTARIA N° 0 3 9 / 2 0 0 2", "PORTARIA Nº 039/2002"),
+        ("2002-05-02", "DECRETO N° 4 . 7 3 6-E", "DECRETO Nº 4.736-E"),
+        ("2004-03-09", "DECRETO N.2 5.662-E DE 08 DE MARÇO DE 2004.", "DECRETO Nº 5.662-E DE 08 DE MARÇO DE 2004."),
+        ("2003-06-04", "DECRETO\nN.°\n81 - P - de 02\nde\nJunho\nde\n2003.", "DECRETO Nº 81-P - de 02 de Junho de 2003.\n\n\n\n\n\n"),
         ("1999-11-08", "DECRETO Nº 3.632-K, DE 8 DE NOVEMBRO DE 1999", "DECRETO Nº 3.632-E, DE 8 DE NOVEMBRO DE 1999"),
         ("2005-03-04", "DECRETO Nº 6.178-E DE 4 DE\nFEVEREIRO DE 2005.", "DECRETO Nº 6.178-E DE 4 DE FEVEREIRO DE 2005.\n"),
         # citação, anexo e texto corrido ficam como estão

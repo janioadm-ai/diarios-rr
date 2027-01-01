@@ -26,6 +26,16 @@ class Republicacao(unittest.TestCase):
         self.assertEqual([u["data_pub"] for u in unicas], ["2008-01-15", "2008-02-11"])
         self.assertEqual([r["data"] for r in unicas[1]["repub"]], ["2008-03-01"])
 
+    def test_duas_leis_com_o_mesmo_numero(self):
+        """O DOE deu o nº 265 a duas Leis Complementares de 2018; as frases de praxe não fazem delas a mesma lei."""
+        linhas = [norma("Lei complementar", "265", "2018-01-22", "Altera a Lei nº 091, de 10 de novembro de 2005, e dá outras providências."),
+                  norma("Lei complementar", "265", "2018-02-07", "Altera e acresce dispositivos a Lei Complementar nº 052, de 28 de dezembro "
+                        "de 2001, criando a Subcoordenadoria Estadual de Proteção e Defesa Civil e dá outras providências.")]
+        self.assertEqual(len(ementario.deduplicar(linhas)), 2)
+        creditos = [norma("Decreto orçamentário (créditos)", "100-E", "2009-05-22", f"Abre no orçamento vigente o crédito suplementar de {v} e dá "
+                          "outras providências.") for v in ("R$ 942.981,00 (novecentos e quarenta e dois mil reais)", "R$ 50.000,00 (cinquenta mil reais)")]
+        self.assertEqual(len(ementario.deduplicar(creditos)), 2)
+
     def test_parte_vetada_e_a_mesma_lei(self):
         plano = "Dispõe sobre o Plano de Cargos, Carreiras e Salários dos Servidores Públicos do Instituto de Terras"
         linhas = [norma("Lei ordinária", "556", "2006-07-25", plano),

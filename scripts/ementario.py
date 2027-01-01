@@ -301,17 +301,27 @@ def _chave_ato(l):
     return fam, num, (l["data_ato"] or l["data_pub"])[:4], l.get("esfera")
 
 
+# frases que se repetem em ementas de normas diferentes: não provam que são a mesma
+PALAVRAS_COMUNS = set("""ALTERA ALTERAR ACRESCE ACRESCENTA DISPOSITIVO DISPOSITIVOS DISPOE SOBRE OUTRAS PROVIDENCIAS ESTADO ESTADUAL RORAIMA
+    COMPLEMENTAR DECRETO RESOLUCAO ARTIGO ABRE ABRIR ORCAMENTO VIGENTE CREDITO SUPLEMENTAR REAIS MILHAO MILHOES PARA PELO PELA COMO
+    AMBITO INSTITUI APROVA APROVAR FICA CRIA REDACAO PASSA VIGORAR SEGUINTE JANEIRO FEVEREIRO MARCO ABRIL MAIO JUNHO JULHO AGOSTO
+    SETEMBRO OUTUBRO NOVEMBRO DEZEMBRO""".split())
+
+
 def _mesma_norma(a, b):
     """Mesmo número no mesmo ano só é republicação se a ementa também for (quase) a mesma: cada conselho tem a sua Resolução
-    nº 1, e o diário às vezes repete por engano o número de um decreto. Uma ementa dentro da outra também vale: "Parte vetada
-    (...) da Lei nº 556, que dispõe sobre o Plano de Cargos..."."""
-    x, y = sorted((re.sub(r"\W+", " ", _sem_acento(l["ementa"] or "").upper())[:600] for l in (a, b)), key=len)
+    nº 1, e o diário às vezes repete por engano o número de uma lei ou de um decreto. Uma ementa dentro da outra também vale:
+    "Parte vetada (...) da Lei nº 556, que dispõe sobre o Plano de Cargos..."."""
+    x, y = sorted((re.sub(r"[^A-Z0-9.,]+", " ", _sem_acento(l["ementa"] or "").upper())[:600] for l in (a, b)), key=len)
     x = x[:200]
     datas = bool(a["data_ato"] and b["data_ato"])
     if len(x) < 25 or not datas and re.match(r"(?:O|A|OS|AS) (?:TRIBUNAL|CONSELHO|COLEGIAD|COMISSAO|PRESIDENT|SECRETARI|DIRETOR|PROCURADOR)", x):
         return datas  # sem ementa que dê para comparar
     iguais = sum(m.size for m in SequenceMatcher(None, x, y, autojunk=False).get_matching_blocks() if m.size > 5)
-    return iguais >= (0.5 if datas else 0.8) * len(x)  # sem a data do ato, a ementa tem de ser a mesma
+    if iguais < (0.5 if datas else 0.8) * len(x):  # sem a data do ato, a ementa tem de ser a mesma
+        return False
+    p, q = ({w.strip(".,") for w in re.findall(r"[A-Z]{4,}|\d[\d.,]*", t)} - PALAVRAS_COMUNS for t in (x, y))
+    return not p or len({w for w in p if w in q or w in y}) >= 0.5 * len(p)
 
 
 def deduplicar(linhas):
