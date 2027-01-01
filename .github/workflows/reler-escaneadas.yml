@@ -14,7 +14,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: reler-escaneadas
+  group: reler-escaneadas-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
@@ -104,6 +104,7 @@ jobs:
       actions: read
     strategy:
       fail-fast: false
+      max-parallel: 3
       matrix:
         ano: ${{ fromJson(needs.partes.outputs.anos) }}
     steps:

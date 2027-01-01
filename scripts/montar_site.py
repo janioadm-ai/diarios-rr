@@ -207,6 +207,7 @@ def main():
     # leis que a leitura do DOE não trouxe, mas constam de fonte oficial externa: entram no ementário com a publicação
     chaves = {({"Lei ordinária": "lei", "Lei complementar": "lc"}.get(nm["tipo"]), nm["numero_base"], nm["ano"])
               for nm in normas if not nm.get("esfera")}
+    externas.anotar(normas, fora_doe)
     normas += externas.como_normas(fora_doe, chaves, datas_ed)
     arq_em = Path(tempfile.mkdtemp()) / "ementario.sqlite"
     catalogo = ementario.catalogo_ale()  # leis da Assembleia: completa ementas ilegíveis e mostra os números que faltam

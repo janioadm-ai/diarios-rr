@@ -1428,7 +1428,7 @@ function eDesenhar(r, vai, vem){
         · <span class="fora-doe">${eDeQuem(r)}</span>` : ""}
         · <button type="button" data-norma="${r.id}" style="color:var(--azul);background:none;border:0;padding:0;font:inherit;cursor:pointer">Texto integral</button>
         ${r.url_copia ? ` · <a href="${esc(r.url_copia)}" target="_blank" rel="noopener">Cópia de segurança</a>` : ""}
-        ${eRepub(r, true)}`}
+        ${eRepub(r, true)}${r.observacao ? `<br><b>Observação:</b> ${esc(r.observacao)}` : ""}`}
       </div>
     </div>
     <div class="e-rel">${rel || `<span class="nada">—</span>`}</div>`;

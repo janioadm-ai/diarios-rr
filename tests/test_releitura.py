@@ -1,0 +1,180 @@
+"""Testes da releitura das páginas escaneadas (scripts/releitura.py) e dos cabeçalhos antigos (scripts/atos.py)."""
+import json
+import lzma
+import sqlite3
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+RAIZ = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(RAIZ / "scripts"))
+import atos  # noqa: E402
+import releitura  # noqa: E402
+
+PAGINA = json.loads(lzma.decompress((RAIZ / "tests" / "leituras" / "1998-03-12_p2.json.xz").read_bytes()))
+
+
+def palavra(texto, x, y, conf=90, largura=None, altura=60, linha=0):
+    return [0, 0, linha, x, y, largura or 45 * len(texto), altura, conf, texto]
+
+
+class Votacao(unittest.TestCase):
+    def leituras(self, *formas):
+        """Uma linha de apoio igual em todas e uma palavra que cada leitor leu de um jeito."""
+        nomes = ["t230", "b300", "t200", "pp", "antiga"]
+        return {n: [palavra("Secretaria", 100, 100), palavra("de", 600, 100), palavra(f, 720, 100, largura=400)]
+                for n, f in zip(nomes, formas)}
+
+    def lido(self, *formas):
+        return [w[-1] for w in releitura.combinar(self.leituras(*formas))][-1]
+
+    def test_vence_a_palavra_certa(self):
+        self.assertEqual(self.lido("Administraçao", "Adminiwtração", "Administração", "Administração", "Admimstraçlo"), "Administração")
+
+    def test_nome_raro_fica_com_a_maioria(self):  # nome que não está no vocabulário: decide o voto
+        self.assertEqual(self.lido("Zwqkim", "Zwqkim", "Zwqkim", "Zwqkin", "Zwokim"), "Zwqkim")
+
+    def test_numero_so_disputa_com_numero(self):
+        self.assertEqual(self.lido("4.201", "4.201", "4.201", "Estado", "Estado"), "4.201")
+
+    def test_rabisco_de_assinatura_sai(self):
+        leit = self.leituras(*["Saúde"] * 5)
+        leit["t230"].append(palavra("Ze", 900, 900, conf=40))
+        self.assertNotIn("Ze", [w[-1] for w in releitura.combinar(leit)])
+
+    def test_palavra_que_um_leitor_nao_viu_entra(self):
+        leit = self.leituras(*["Saúde"] * 5)
+        for n in ("b300", "pp"):
+            leit[n].append(palavra("Governador", 100, 400))
+        self.assertIn("Governador", [w[-1] for w in releitura.combinar(leit)])
+
+
+class OrdemDeLeitura(unittest.TestCase):
+    def pagina(self, torta=0.0):
+        ps = []
+        for n in range(30):
+            y = 900 + n * 110
+            for base, lado in ((300, "esq"), (3200, "dir")):
+                for k in range(5):
+                    x = base + k * 480
+                    ps.append(palavra(f"{lado}{n}", x, round(y + torta * x), largura=420, altura=80))
+        return ps
+
+    def test_duas_colunas(self):
+        for torta in (0.0, 0.02, -0.02):
+            linhas = [x.split()[0] for x in releitura.texto(releitura.montar(self.pagina(torta), 5950, 8420)).split("\n")]
+            self.assertEqual(linhas, [f"esq{n}" for n in range(30)] + [f"dir{n}" for n in range(30)], f"inclinação {torta}")
+
+    def test_pagina_de_verdade(self):
+        t = releitura.texto(releitura.montar(releitura.combinar(PAGINA["r"]), *PAGINA["m"]))
+        self.assertIn("LEI Nº 191 de 12 de Março de 1998.", t)
+        self.assertIn("ficam obrigados a realizar exames preventivos de câncer, gratuitamente, em\nmulheres carentes.", t)
+        self.assertIn("HÉRCIA CIDADE NOGUEIRA", t)
+        self.assertLess(t.index("LEI Nº 191"), t.index("DECRETO Nº 1.868-E"))
+
+    def test_enganos_certos_da_leitura(self):
+        def linha(t):
+            return releitura.texto([[palavra(p, 0, 0) for p in t.split(" ")]])
+        self.assertEqual(linha("LEIN* 289 de 17"), "LEI Nº 289 de 17")
+        self.assertEqual(linha("DECRETON° 3.511-E"), "DECRETO Nº 3.511-E")
+        self.assertEqual(linha("no valor de RS 1.000,00"), "no valor de R$ 1.000,00")
+        self.assertEqual(linha("Porto Alegre RS 2001"), "Porto Alegre RS 2001")
+
+
+class TrocaNoBanco(unittest.TestCase):
+    def test_so_troca_se_for_melhor(self):
+        bom, ruim = "O Governador do Estado de Roraima nomeia o servidor", "O Govemador do Eslado de Roraíma nomcia o scrvidor"
+        self.assertEqual(releitura.texto_final("escaneada", ruim, bom), bom)
+        self.assertEqual(releitura.texto_final("escaneada", bom, ruim), bom)
+        self.assertEqual(releitura.texto_final("escaneada", bom, ""), bom)
+        self.assertEqual(releitura.texto_final("com_imagem", bom, "Projeção atuarial das receitas e despesas do regime"),
+                         bom + "\nProjeção atuarial das receitas e despesas do regime")
+
+    def test_aplicar(self):
+        with tempfile.TemporaryDirectory() as d:
+            banco, textos = Path(d) / "doe-1998.sqlite", Path(d) / "textos.jsonl.xz"
+            con = sqlite3.connect(banco)
+            con.executescript("""
+                CREATE TABLE edicoes(id INTEGER PRIMARY KEY, data TEXT, arquivo TEXT, ocr INTEGER DEFAULT 0);
+                CREATE TABLE meta(id INTEGER PRIMARY KEY, edicao_id INTEGER, pagina INTEGER, data TEXT, orgaos TEXT, areas TEXT,
+                                  categorias TEXT, tipos TEXT);
+                CREATE TABLE conteudo(id INTEGER PRIMARY KEY, texto TEXT);
+                CREATE VIRTUAL TABLE busca USING fts5(texto, content='conteudo', content_rowid='id');
+                INSERT INTO edicoes VALUES (1, '1998-03-12', 'DOE_12-03-1998.pdf', 0), (2, '1998-03-13', 'DOE_13-03-1998.pdf', 0);
+                INSERT INTO meta(id, edicao_id, pagina, data) VALUES (1, 1, 2, '1998-03-12'), (2, 2, 1, '1998-03-13');
+                INSERT INTO conteudo VALUES (1, 'O Govemador do Eslado nomcia o scrvidor'), (2, 'outra');
+                INSERT INTO busca(busca) VALUES ('rebuild');""")
+            con.commit()
+            con.close()
+            with lzma.open(textos, "wt", encoding="utf-8") as f:
+                f.write(json.dumps({"a": "DOE_12-03-1998.pdf", "p": 2, "t": "escaneada", "texto": "O Governador do Estado nomeia o servidor"}) + "\n")
+            releitura.aplicar(banco, textos)
+            con = sqlite3.connect(banco)
+            self.assertEqual(con.execute("SELECT rowid FROM busca WHERE busca MATCH 'governador'").fetchall(), [(1,)])
+            self.assertEqual(con.execute("SELECT rowid FROM busca WHERE busca MATCH 'scrvidor'").fetchall(), [])
+            self.assertEqual(con.execute("SELECT id, ocr FROM edicoes ORDER BY id").fetchall(), [(1, 1), (2, 0)])
+            con.close()
+
+
+class CabecalhosAntigos(unittest.TestCase):
+    CASOS = [
+        ("1998-07-03", "LEIN* 208 de 03 de julho de 1998.", "LEI Nº 208 de 03 de julho de 1998."),
+        ("1998-07-03", "LEI Nº 207 de 03 de julho de 199€.", "LEI Nº 207 de 03 DE JULHO DE 1998."),
+        ("2001-07-10", "LEI N* 290 DE 06 DE suLmo DE 2001.", "LEI Nº 290 DE 06 DE JULHO DE 2001."),
+        ("1999-09-01", "LEI 230 de 02 de agosto de 1999.", "LEI Nº 230 de 02 de agosto de 1999."),
+        ("2000-05-11", "DECRETO Nº3. 869-E de 10de MAIO de 2000,", "DECRETO Nº 3.869-E de 10 DE MAIO DE 2000,"),
+        ("2003-01-10", "SEINF/DPAF/PORTARIA DE N° 1983/2002 - Designar o (os)", "PORTARIA Nº 1983/2002/SEINF/DPAF - Designar o (os)"),
+        ("2003-07-16", "PORTARIA/GAB/SEAD N° 539 DE 15 DE JULHO DE 2003", "PORTARIA Nº 539/GAB/SEAD DE 15 DE JULHO DE 2003"),
+        ("2007-01-10", "PORTARIA/JUCERR/PRESI/N.º01/2007", "PORTARIA Nº 01/2007/JUCERR/PRESI"),
+        ("2001-10-19", "SETRABES PORTARIA N.º 393/01", "PORTARIA Nº 393/01/SETRABES"),
+        # citação, anexo e texto corrido ficam como estão
+        ("2002-01-10", "ANEXO DA PORTARIA N.° 0108/03", "ANEXO DA PORTARIA N.° 0108/03"),
+        ("2002-01-10", "Art. 2º Revoga a PORTARIA Nº 12/2001", "Art. 2º Revoga a PORTARIA Nº 12/2001"),
+        ("1999-01-10", "de acordo com a LEI Nº 20", "de acordo com a LEI Nº 20"),
+    ]
+
+    def test_forma_de_hoje(self):
+        for data, lido, certo in self.CASOS:
+            with self.subTest(lido):
+                self.assertEqual(atos._arrumar_antigo(lido, data), certo)
+
+    def test_portaria_com_sigla_vira_ato(self):
+        pagina = ("PROGE/GAB/PORTARIA N.º 089-P/2003\nO PROCURADOR-GERAL DO ESTADO DE RORAIMA, no uso de suas atribuições legais,\n"
+                  "RESOLVE:\nDesignar o servidor FULANO DE TAL para responder pela chefia da Divisão.\n")
+        lidos = atos.Extrator().extrair_edicao([(1, 4, pagina)], "2003-09-01")
+        self.assertEqual([(a["tipo"][:8], a["numero"]) for a in lidos], [("Portaria", "089-P/2003/PROGE/GAB")])
+
+    def test_diario_recente_nao_muda(self):
+        pagina = "SEINF/DPAF/PORTARIA Nº 1983/2022\nDesignar o servidor.\n"
+        self.assertEqual(atos.Extrator().extrair_edicao([(1, 1, pagina)], "2022-09-01"), [])
+
+
+class LeisLocalizadas(unittest.TestCase):
+    def test_lei_impressa_com_o_numero_errado(self):
+        """No DOE de 12/03/1998, a Lei nº 192 saiu como "LEI Nº 191": vale o número da planilha."""
+        leis = next(v for k, v in atos.leis_localizadas().items() if k.endswith("doe-19980312.pdf"))
+        t = releitura.texto(releitura.montar(releitura.combinar(PAGINA["r"]), *PAGINA["m"]))
+        lidos = atos.Extrator().extrair_edicao([(1, 2, t)], "1998-03-12", localizadas=leis)
+        (lei,) = [a for a in lidos if a["tipo"] == "Lei ordinária"]
+        self.assertEqual((lei["numero"], lei["data_ato"]), ("192", "1998-03-12"))
+        self.assertIn("exames preventivos de câncer", lei["texto"])
+        self.assertNotIn("CRISTINA", lei["texto"])
+        self.assertEqual([a["numero"] for a in lidos if a["especie"] == "Decretos"], ["1.867-E", "1.868-E"])
+
+    def test_mensagem_de_veto_com_a_mesma_ementa(self):
+        """O veto parcial cita a ementa antes da lei: o texto começa na lei, não na mensagem."""
+        ementa = "Institui o Programa Meu Primeiro Emprego e dá outras providências."
+        pagina = ("MENSAGEM GOVERNAMENTAL Nº 21\nComunico a Vossa Excelência que decidi vetar\nPARCIALMENTE o Projeto de Lei nº 022/02, "
+                  f"que \"{ementa}\"\nRazões do veto: falta de previsão orçamentária.\nLE1 N* 3 de DE 2002\n{ementa}\n"
+                  "O GOVERNADOR DO ESTADO DE RORAIMA, faço saber que a Assembléia Legislativa aprovou e eu sanciono a seguinte Lei:\n"
+                  "Art. 1º Fica instituído o Programa.\n")
+        lei = {"pagina": 4, "tipo": "Lei ordinária", "numero": 334, "data_ato": "2002-06-06", "ementa": ementa}
+        (a,) = [x for x in atos.Extrator().extrair_edicao([(1, 4, pagina)], "2002-06-07", localizadas=[lei]) if x["tipo"] == "Lei ordinária"]
+        self.assertEqual(a["cabecalho"], "LEI Nº 334, DE 6 DE JUNHO DE 2002")
+        self.assertNotIn("veto", a["texto"])
+        self.assertIn("Art. 1º", a["texto"])
+
+
+if __name__ == "__main__":
+    unittest.main()

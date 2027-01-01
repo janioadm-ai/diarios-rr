@@ -320,6 +320,90 @@ def _limpar_pagina(t):
     return RX_RODAPE.sub("", t)
 
 
+# ---------------------------------------------------------------- diários até 2007
+# De 1998 a 2005 a página é escaneada: o "Nº" sai "N*", "N?" ou "N'", e o mês escrito à máquina sai "suLmo". E as portarias
+# traziam a sigla do órgão junto do nome: "SEINF/DPAF/PORTARIA Nº 1983/2002", "PORTARIA/GAB/SEAD Nº 539 DE 15 DE JULHO...".
+# Estas regras põem o cabeçalho na forma de hoje ("PORTARIA Nº 1983/2002/SEINF/DPAF"), só para reconhecer o ato.
+ANTIGO_ATE = "2008"
+# siglas daquele tempo -> órgão que hoje responde pelo assunto (os nomes dos filtros do site)
+SIGLAS_ANTIGAS = {"SECD": "SEED", "SEAD": "SEGAD", "SOSP": "SEINF", "SEOSP": "SEINF", "SEAAB": "SEADI", "SEAPA": "SEADI",
+                  "PROGE": "PGE", "FEMACT": "FEMARH", "IPEM": "IPEM", "TCE": "Tribunal de Contas", "CORREGEPOL": "Polícia Civil",
+                  "CIVIL": "Governadoria / Casa Civil"}
+# repartições internas: sozinhas, não dizem de que órgão é a portaria
+SIGLAS_INTERNAS = {"GAB", "GABINETE", "DEPLAF", "DPAF", "DPLAF", "DEPAF", "DCCP", "DRH", "CPG", "DCE", "PRES", "PRESI",
+                   "PRESIDENCIA", "UGAM", "CPL", "DAF", "DEO", "DEIT", "CONJUNTA", "DIRETORIA"}
+_SIGLA = r"(?!N[O0]?\b|D[EAO]S?\b|INTERNA|NORMATIVA)[A-ZÇÃÕÉÍÓÚÂÊÔ][A-ZÇÃÕÉÍÓÚÂÊÔ.]*(?: (?!PORTARIA|N[O0]?\b)[A-ZÇÃÕÉÍÓÚÂÊÔ]{2,}){0,2}"
+RX_LINHA_ANTIGA = re.compile(r"^[ \t]*(?P<antes>[^\n]{0,45}?)(?P<tipo>LEI[ \t]*COMPLEMENTAR|LE[I1l|](?![A-Za-zÀ-ú]{3})|DECRETO[ \t]+LEGISLATIVO|"
+                             r"DECRETO|PORTARIA[ \t]+CONJUNTA|PORTARIA|RESOLU[CÇ][AÃ]O|INSTRU[CÇ][AÃ]O[ \t]+NORMATIVA)"
+                             r"(?P<depois>[^\n]{1,500})$", re.M)
+RX_SIGLAS_ANTES = re.compile(r"^" + _SIGLA + r"(?:\s?[/\-–]\s?" + _SIGLA + r"){0,3}$")
+RX_NAO_SIGLA = re.compile(r"\b(?:ANEXO|ERRATA|EXTRATO|RESUMO|NOVA|PRESENTE|ORDEM|DECRETO|LEI|CONSIDERANDO|RESOLVE|TORNAR|D[AEO]S?|N[AO]S?|PEL[AO]S?|EST[AE]|EM|COM|E|OU)\b")
+RX_SIGLAS_DEPOIS = re.compile(r"^\s?[/\-–. ]\s?(?:(?:INTERNA|NORMATIVA)\s?[/\-– ]\s?)?(?P<s>" + _SIGLA + r"(?:\s?[/\-–]\s?" + _SIGLA + r"){0,4})?"
+                              r"\s?[/\-–,]?\s?(?=N\W|N[º°oO0]|\d)")
+RX_N_TORTO = re.compile(r"^\s*[/\-–]?\s*(?:DE\s+)?N\s*[^\w\s]{0,3}\s*(?:[º°o]{1,2}|[OC0€](?=[\s.,]))?[^\w\s]{0,3}\s*(?=\d)", re.I)
+RX_SEM_N = re.compile(r"^\s+(?=\d{1,2}[. ]?\d{0,3}(?:-[A-Z])?\s+(?:de|DE|De)\s*\d{1,2}\s)")
+RX_NUM_ANTIGO = re.compile(r"^\d[\d.,]*(?:\s?[-–]\s?[A-Z](?![A-Za-z]))?(?:\s?/\s?\d{2,4})?")
+RX_DATA_TORTA = re.compile(r"(?P<d>\d{1,2})\s?[º°o]?\.?\s*(?:d[ec]|D[Ee])?\s*(?P<mes>[A-Za-zÀ-ú=|!]{3,13})\s*\.?\s*(?:d[ec]|D[Eer])?\s*\.?\s*"
+                           r"(?P<ano>[12=zZ][\dOoIl€$S=]{2,3})(?!\w)")
+NOME_MES = ["", "JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO", "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO",
+            "NOVEMBRO", "DEZEMBRO"]
+
+
+def _mes_parecido(nome, mes_edicao):
+    """Mês de nome mais parecido com o lido; no empate (JUNHO x JULHO), o mais perto da data do diário."""
+    import difflib
+    n = normalizar(nome)
+    nota, _, mes = max((round(difflib.SequenceMatcher(None, n, m).ratio(), 2), -((mes_edicao - i) % 12), i) for m, i in MESES.items())
+    return mes if nota >= 0.6 else None
+
+
+def _data_por_extenso(linha, data_edicao):
+    """Conserta a data do cabeçalho quando a leitura errou letra do mês ou algarismo do ano ("06 DE suLmo DE 2001")."""
+    n = normalizar(linha)
+    certa = next((x for x in RX_DATA_EXT.finditer(n) if _mes(x.group(2))), None)
+    ano_ed, mes_ed = int(data_edicao[:4]), int(data_edicao[5:7])
+    if certa and abs(int(certa.group(3)) - ano_ed) <= 1:
+        return linha
+    for m in RX_DATA_TORTA.finditer(linha):
+        mes = _mes_parecido(m["mes"], mes_ed)
+        if not mes or not 1 <= int(m["d"]) <= 31:
+            continue
+        iguais = lambda a: sum(x == y for x, y in zip(m["ano"], str(a)))
+        if max(map(iguais, (ano_ed, ano_ed - 1))) < 2:
+            continue
+        ano = ano_ed if (mes, int(m["d"])) <= (mes_ed, int(data_edicao[8:10])) else ano_ed - 1
+        return linha[:m.start()] + f"{m['d']} DE {NOME_MES[mes]} DE {ano}" + linha[m.end():]
+    return linha
+
+
+def _arrumar_antigo(texto, data_edicao):
+    def troca(m):
+        antes, tipo, depois = m["antes"].strip(" \t.,:;'\"“”*_|~•·-–/"), m["tipo"], m["depois"]
+        siglas = ""
+        if antes:
+            if not tipo.startswith("PORTARIA") or not RX_SIGLAS_ANTES.match(antes) or RX_NAO_SIGLA.search(antes):
+                return m.group(0)
+            siglas = antes
+        if tipo.startswith("PORTARIA"):
+            s = RX_SIGLAS_DEPOIS.match(depois)
+            if s:
+                siglas, depois = "/".join(filter(None, (siglas, s["s"]))), depois[s.end():]
+        n = RX_N_TORTO.match(depois) or (RX_SEM_N.match(depois) if tipo[:2] in ("LE", "DE") else None) or (
+            re.match(r"\s*(?=\d)", depois) if siglas else None)
+        if not n:
+            return m.group(0)
+        resto = _arrumar_cab(re.sub(r"(?<=\d),(?=\d{3}\b)", ".", depois[n.end():], count=1))
+        num = RX_NUM_ANTIGO.match(resto)
+        if not num:
+            return m.group(0)
+        tipo = re.sub(r"\s+", " ", re.sub(r"^LE[1l|]", "LEI", tipo)).replace("LEICOMPLEMENTAR", "LEI COMPLEMENTAR")
+        if siglas:
+            siglas = re.sub(r"\s*[/\-–]\s*", "/", siglas).strip("/. ")
+            return f"{tipo} Nº {num.group(0).rstrip('.,')}/{siglas}{resto[num.end():]}"
+        return _data_por_extenso(f"{tipo} Nº {resto}", data_edicao)
+    return RX_LINHA_ANTIGA.sub(troca, texto)
+
+
 def _primeira_rotina(D):
     for rot, rx in ROTINA_REGRAS:
         if rx.search(D):
@@ -615,6 +699,113 @@ def _cabecalhos_forcados(full, forcar):
     return achados
 
 
+# ---------------------------------------------------------------- leis já localizadas (config/publicacoes_externas.csv, no_doe)
+# Há leis cujo cabeçalho nenhuma leitura reconhece (número escrito à mão, letra empastada) ou que saíram com o número trocado
+# ("LEI Nº 191" no lugar da 192). Para elas, a planilha diz o diário, a página, o número certo, a data e a ementa oficial: o
+# separador acha a ementa na página, mesmo com erros de leitura, e daí corta o texto da lei.
+def leis_localizadas():
+    """{endereço do PDF do diário: [{'pagina', 'tipo', 'numero', 'data_ato', 'ementa'}]}"""
+    import externas
+    por_pdf = {}
+    for e in externas.ler():
+        if e["situacao"] == "no_doe":
+            pdf, _, pag = e["link"].partition("#page=")
+            por_pdf.setdefault(pdf, []).append({"pagina": int(pag or e["pagina"]), "tipo": e["tipo"], "numero": e["numero"],
+                                                "data_ato": e["data_ato"], "ementa": e["ementa"]})
+    return por_pdf
+
+
+def assinatura_localizadas(ano):
+    """Código das leis da planilha publicadas no ano ("" se não há nenhuma): muda quando a planilha muda."""
+    import hashlib
+    leis = sorted((pdf, str(leis)) for pdf, leis in leis_localizadas().items() if f"/_edicoes/{ano}/" in pdf)
+    return "-" + hashlib.sha256(repr(leis).encode()).hexdigest()[:12] if leis else ""
+
+
+def _so_letras(t):
+    """(letras e números sem acento, em maiúsculas; posição de cada um no texto)"""
+    import unicodedata
+    letras, pos = [], []
+    for i, c in enumerate(t):
+        d = unicodedata.normalize("NFD", c)[0].upper()
+        if d.isalnum():
+            letras.append(d)
+            pos.append(i)
+    return "".join(letras), pos
+
+
+def _achar_ementa(texto, ementa):
+    """Lugares da página onde a ementa aparece: [(semelhança de 0 a 1, posição)], do mais parecido ao menos.
+    Compara grupos de 3 letras, para aguentar erro de leitura."""
+    import difflib
+    alvo = _so_letras(ementa)[0][:220]
+    pagina, pos = _so_letras(texto)
+    grupos = {alvo[i:i + 3] for i in range(len(alvo) - 2)}
+    if len(grupos) < 12 or len(pagina) < 30:
+        return []
+    onde = [pagina[i:i + 3] if pagina[i:i + 3] in grupos else None for i in range(len(pagina) - 2)]
+    notas = sorted(((len(set(onde[i:i + len(alvo)]) - {None}) / len(grupos), -i) for i in range(0, max(1, len(onde) - 20), 4)),
+                   reverse=True)
+    achados = []
+    for nota, i in notas:
+        if nota < max(0.5, 0.75 * notas[0][0]) or len(achados) == 4:
+            break
+        if all(abs(-i - j) > len(alvo) for _, j, _ in achados):
+            semelhanca = lambda k: difflib.SequenceMatcher(None, pagina[k:k + 30], alvo[:30], autojunk=False).ratio()
+            k = max(range(max(0, -i - 40), min(len(pagina) - 1, -i + 41)), key=semelhanca)
+            achados.append((nota, -i, pos[k]))
+    return [(nota, p) for nota, _, p in achados]
+
+
+RX_CAB_LEI_TORTO = re.compile(r"^\W{0,6}(?:\w{1,2}\W{1,3})?(?:L\s?E\s?[I1l|]|COMPLEMENTAR)")
+# resto do cabeçalho que a leitura pôs em outra linha: "Nº 085 DE 27 DE JULHO", "BRO DE 2002."
+RX_SOBRA_CAB = re.compile(r"^\W*(?:N\s?[º°o.]*\s*\d+\W*)?(?:DE\s+)?(?:\d{1,2}\s*(?:DE\s+)?)?[A-ZÇ]{0,10}\W*(?:DE)?\s*(?:\d{4})?\W*$", re.I)
+
+
+def _forcar_localizada(lei, full, ini, fim, cabs):
+    """Cabeçalho certo para a lei da planilha: o que a leitura reconheceu, o que ela leu errado, ou um criado antes da ementa."""
+    especie = "LEI_C" if lei["tipo"] == "Lei complementar" else "LEI"
+    d = lei["data_ato"]
+    num = f"{lei['numero']:,}".replace(",", ".")
+    data = f", DE {int(d[8:10])}{'º' if d[8:10] == '01' else ''} DE {NOME_MES[int(d[5:7])]} DE {d[:4]}" if d else ""
+
+    def cabecalho(inicio, final):
+        m = _Forcado(inicio, final, "LEI COMPLEMENTAR" if especie == "LEI_C" else "LEI", f" Nº {num}{data}")
+        m.lei = lei
+        return m
+
+    na_pagina = [m for m, e in cabs if ini <= m.start() < fim and e in ("LEI", "LEI_C")]
+    certos = [m for m, e in cabs if m in na_pagina and e == especie
+              and _numero(m.group("tipo") + m.group("resto"))[1] == lei["numero"]]
+    linha = lambda m: _separar_cabecalho(m.group("tipo"), m.group("resto"))[0]
+    so_este = [m for m in certos if _data_ato(linha(m)) == d]
+    if len(so_este) == 1:
+        return cabecalho(so_este[0].start(), so_este[0].start() + len(linha(so_este[0])))
+    candidatos = []
+    for nota, p in _achar_ementa(full[ini:fim], lei["ementa"]):
+        p += ini
+        antes = [m for m in na_pagina if p - 700 <= m.start() <= p]
+        nota += 0.5 * any(m in certos for m in antes) + 0.15 * bool(antes)
+        nota += 0.2 * bool(FORMULA["LEI"].search(normalizar(full[p:p + 900])))
+        nota -= 0.5 * bool(re.search(r"PROJETO DE LEI|VETAR|VETO", normalizar(full[max(ini, p - 160):p])))
+        candidatos.append((nota, p, antes))
+    if not candidatos:
+        return cabecalho(certos[0].start(), certos[0].start() + len(linha(certos[0]))) if len(certos) == 1 else None
+    _, onde, antes = max(candidatos, key=lambda c: c[0])
+    if antes:
+        return cabecalho(antes[-1].start(), antes[-1].start() + len(linha(antes[-1])))
+    inicio = final = p = full.rfind("\n", 0, onde) + 1
+    for _ in range(8):  # o cabeçalho torto fica até 8 linhas acima da ementa
+        q = full.rfind("\n", 0, max(p - 1, 0)) + 1
+        if q == p or q < ini:
+            break
+        if RX_CAB_LEI_TORTO.match(full[q:p]) and p - q < 120:
+            inicio, final = q, max(q, p - 1)
+            break
+        p = q
+    return cabecalho(inicio, final)
+
+
 class Extrator:
     def __init__(self):
         self.cl = Classificador()
@@ -633,13 +824,16 @@ class Extrator:
         t = normalizar(texto)
         return [rot for rot, rx in self.rx_orgaos if rx.search(t)]
 
-    def extrair_edicao(self, paginas, data_edicao=None, forcar=()):
+    def extrair_edicao(self, paginas, data_edicao=None, forcar=(), localizadas=()):
         """paginas: [(meta_id, n_pagina, texto)] em ordem. A edição é lida como um texto corrido.
         forcar: números que faltam na sequência do ano [(família, número, sufixo)] e que a conferência achou
-        nesta edição; o cabeçalho é procurado com regra mais tolerante (ver _cabecalhos_forcados)."""
+        nesta edição; o cabeçalho é procurado com regra mais tolerante (ver _cabecalhos_forcados).
+        localizadas: leis da planilha que estão nesta edição (ver leis_localizadas)."""
         partes, inicios, pos = [], [], 0
         for _, _, texto in paginas:
             t = _limpar_pagina(texto) + "\n"
+            if data_edicao and data_edicao < ANTIGO_ATE:
+                t = _arrumar_antigo(t, data_edicao)
             inicios.append(pos)
             partes.append(t)
             pos += len(t)
@@ -680,6 +874,15 @@ class Extrator:
                 if not any(abs(m.start() - x) <= 8 for x in ja):
                     cabs.append((m, especie))
             cabs.sort(key=lambda c: c[0].start())
+        for lei in localizadas:
+            i = next((i for i, pg in enumerate(paginas) if pg[1] == lei["pagina"]), None)
+            if i is None:
+                continue
+            m = _forcar_localizada(lei, full, inicios[i], inicios[i + 1] if i + 1 < len(inicios) else len(full), cabs)
+            if m:
+                cabs = [c for c in cabs if c[0].start() != m.start()]
+                cabs.append((m, "LEI_C" if lei["tipo"] == "Lei complementar" else "LEI"))
+                cabs.sort(key=lambda c: c[0].start())
 
         atos, secao, k = [], None, 0
         for i, (m, especie) in enumerate(cabs):
@@ -718,7 +921,10 @@ class Extrator:
                     corpo = depois[rv.end():] if rv else depois
                 ementa = _limpar(corpo, 300)
             tipo, rotina = classificar(especie, cab, ementa, segmento, tem_ementa)
-            geral = especie in ("DECRETO", "PORTARIA") and tem_ementa and efeito_geral(normalizar(ementa), segmento)
+            lei = getattr(m, "lei", None)
+            if lei:
+                ementa = lei["ementa"]
+            geral = lei or especie in ("DECRETO", "PORTARIA") and tem_ementa and efeito_geral(normalizar(ementa), segmento)
             if tipo in VALIDAR and not rotina and not geral and not norma_valida(especie, cab, ementa, segmento, tem_ementa,
                                                                      data_edicao):
                 if especie in ("LEI", "LEI_C"):
@@ -726,20 +932,26 @@ class Extrator:
                 tipo = {"DECRETO": "Outros decretos", "PORTARIA": "Outras portarias"}.get(especie, "Outros atos de colegiados")
             # órgão: sigla no número > (decreto/lei: Governadoria + órgão citado na ementa)
             #        > contratante/signatário no texto > seção do diário
-            orgaos = [self.sigla_orgao[s] for s in RX_SIGLAS.findall(normalizar(cab)) if s in self.sigla_orgao]
+            antigo = bool(data_edicao) and data_edicao < ANTIGO_ATE
+            mapa = {**self.sigla_orgao, **SIGLAS_ANTIGAS} if antigo else self.sigla_orgao
+            siglas = RX_SIGLAS.findall(normalizar(cab))
+            orgaos = [mapa[s] for s in siglas if s in mapa]
+            # portaria antiga de órgão sem correspondente (ex.: DER): a seção do diário daria o órgão errado
+            sem_mapa = antigo and not orgaos and especie in ("PORTARIA", "PORT_CONJ") and any(
+                len(s) > 2 and s not in SIGLAS_INTERNAS for s in siglas)
             if not orgaos and especie in ("DECRETO", "LEI", "LEI_C") and tipo != "Decreto municipal":
                 orgaos = ["Governadoria / Casa Civil"] + [
                     o for o in self.orgao_do_texto(ementa) if o != "Governadoria / Casa Civil"][:2]
             if not orgaos and especie not in NUMERADOS:
                 orgaos = [o for o in self.orgao_do_texto(cab + " " + segmento[:900])
                           if o != "Governadoria / Casa Civil"][:2]
-            if not orgaos and secao:
+            if not orgaos and secao and not sem_mapa:
                 orgaos = [secao]
             if not orgaos:
                 orgaos = self.orgao_do_texto(cab + " " + ementa)[:2]
             orgaos = list(dict.fromkeys(orgaos))
             data_ato = _data_ato(cab) or data_local
-            if (data_edicao and data_ato and especie in ("DECRETO", "LEI", "LEI_C")
+            if (data_edicao and data_ato and especie in ("DECRETO", "LEI", "LEI_C") and not lei
                     and data_ato < _menos_dias(data_edicao, 60)):
                 # ex.: "DECRETO Nº 26.695-E DE 15 DE ABRIL DE 2019" citado numa justificativa de 2026. Fica se o corpo do
                 # ato vem logo depois (ementa + "O GOVERNADOR..."/"promulga"): ano digitado errado no cabeçalho
@@ -775,6 +987,11 @@ class Extrator:
             m, sobra = a.pop("_m"), a.pop("_sobra")
             fim = atos[j + 1]["_m"].start() if j + 1 < len(atos) else len(full)
             segmento = (sobra + "\n" if sobra.strip() else "") + full[m.end():fim]
+            if getattr(m, "lei", None):
+                linhas = segmento.lstrip("\n").split("\n", 2)
+                while len(linhas) > 1 and len(linhas[0]) < 45 and RX_SOBRA_CAB.match(linhas[0]):
+                    linhas = linhas[1:] if len(linhas) == 2 else [linhas[1], *linhas[2].split("\n", 1)]
+                segmento = "\n" + "\n".join(linhas)
             a["corpo"] = segmento[:120000]
             if a["texto"] is not None:
                 a["texto"] = _texto_legivel(a["cabecalho"] + "\n" + segmento[:LIMITE_TEXTO.get(a["tipo"], 60000)])
@@ -849,7 +1066,12 @@ def _lacunas(seq):
     return falta
 
 
-def conferir_numeracao(con, ex, ano):
+def _localizadas_da_edicao(con, localizadas, ed_id):
+    (url,) = con.execute("SELECT url_original FROM edicoes WHERE id = ?", (ed_id,)).fetchone()
+    return localizadas.get(url, ())
+
+
+def conferir_numeracao(con, ex, ano, localizadas={}):
     """Toda lacuna na numeração é procurada no texto completo dos diários do ano. Se o cabeçalho for achado, a
     edição é relida com esse número 'forçado' e o ato entra. O que não for achado fica em 'lacunas'."""
     falta = _lacunas(_sequencias(con))
@@ -871,8 +1093,9 @@ def conferir_numeracao(con, ex, ano):
     for ed_id, forcar in sorted(por_edicao.items()):
         data = con.execute("SELECT data FROM edicoes WHERE id=?", (ed_id,)).fetchone()[0]
         paginas = _paginas(con, ed_id)
-        antigos = ex.extrair_edicao(paginas, data)
-        novos = ex.extrair_edicao(paginas, data, forcar=sorted(forcar))
+        leis = _localizadas_da_edicao(con, localizadas, ed_id)
+        antigos = ex.extrair_edicao(paginas, data, localizadas=leis)
+        novos = ex.extrair_edicao(paginas, data, forcar=sorted(forcar), localizadas=leis)
         chaves = lambda lst: {a["numero_norm"] for a in lst if a["numero_norm"]}
         ganho = {f"{n}{suf}" for _, n, suf in forcar} & (chaves(novos) - chaves(antigos))
         if not ganho:
@@ -912,11 +1135,12 @@ def recriar_atos(caminho):
     for ident, texto in con.execute("SELECT id, texto FROM conteudo WHERE instr(texto, char(0))").fetchall():
         con.execute("UPDATE conteudo SET texto = ? WHERE id = ?", (texto.replace("\0", " "), ident))
     con.executescript(ESQUEMA_ATOS)
-    ex = Extrator()
+    ex, localizadas = Extrator(), leis_localizadas()
     for ed_id, data in con.execute("SELECT id, data FROM edicoes ORDER BY data, id").fetchall():
-        _inserir_edicao(con, ed_id, data, ex.extrair_edicao(_paginas(con, ed_id), data))
+        leis = _localizadas_da_edicao(con, localizadas, ed_id)
+        _inserir_edicao(con, ed_id, data, ex.extrair_edicao(_paginas(con, ed_id), data, localizadas=leis))
     ano = int(re.search(r"(\d{4})", Path(caminho).stem).group(1)) if re.search(r"(\d{4})", Path(caminho).stem) else 0
-    rec, nao = conferir_numeracao(con, ex, ano)
+    rec, nao = conferir_numeracao(con, ex, ano, localizadas)
     total = con.execute("SELECT COUNT(*) FROM atos").fetchone()[0]
     print(f"{Path(caminho).name}: {total} atos; conferência da numeração: {rec} recuperados, {nao} não localizados")
     con.execute("INSERT INTO atos_busca(atos_busca) VALUES('optimize')")

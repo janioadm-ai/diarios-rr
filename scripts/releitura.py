@@ -20,6 +20,7 @@ import json
 import lzma
 import os
 import re
+import statistics
 import subprocess
 import sys
 import time
@@ -32,9 +33,7 @@ MODELO_PRECISO = Path(os.environ.get("TESSDATA_PRECISO", RAIZ / "tessdata_precis
 
 # leituras: nome -> (resolução, modelo do Tesseract). "antiga" é o texto invisível do PDF; "pp" é o PP-OCRv6 (RapidOCR)
 TESSERACT = {"t230": (230, "rapido"), "b300": (300, "preciso"), "t200": (200, "rapido")}
-PESO = {"t230": 1.0, "b300": 1.0, "t200": 1.0, "pp": 0.9, "antiga": 0.55}
-BASE = "t230"  # a leitura que dá a ordem das linhas e das colunas
-BOA = 0.985    # com esta proporção de palavras conhecidas, duas leituras bastam
+BOA = 0.985  # com esta proporção de palavras conhecidas, duas leituras bastam
 
 # uma palavra lida: (bloco, parágrafo, linha, x, y, largura, altura, confiança 0-100, texto); medidas em décimos de ponto
 B, P, L, X, Y, LA, AL, CONF, TXT = range(9)
@@ -188,6 +187,12 @@ def ler(ano, parte, pasta):
 
 
 # ---------------------------------------------------------------- combinação das leituras
+PARTIDA = {"t230": 1.0, "b300": 0.985, "t200": 0.985, "pp": 0.96}              # preferência para ser a leitura de partida
+VOTO = {"t230": 1.0, "b300": 1.0, "t200": 1.0, "pp": 0.9, "antiga": 0.55}      # peso na escolha da palavra
+GRAFIA = {"t230": 1.0, "b300": 1.05, "t200": 0.95, "pp": 0.55, "antiga": 0.5}  # peso na escolha de acento e pontuação
+MARGEM = 0.35  # vantagem mínima para trocar a palavra da leitura de partida
+
+
 def chave(t):
     return sem_acento(re.sub(r"[^\w$%]", "", t))
 
@@ -201,10 +206,42 @@ def nota(t):
     return sum(len(w) for w in p if conhecida(w)) / total if total else None
 
 
-def _mesmo_lugar(a, b):
+def _centro(w):
+    return w[X] + w[LA] / 2, w[Y] + w[AL] / 2
+
+
+def _encosta(a, b, px, py):
+    """As duas palavras ocupam o mesmo lugar: cobrem px da largura e py da altura da menor."""
     x = min(a[X] + a[LA], b[X] + b[LA]) - max(a[X], b[X])
     y = min(a[Y] + a[AL], b[Y] + b[AL]) - max(a[Y], b[Y])
-    return x > 0.5 * min(a[LA], b[LA]) and y > 0.5 * min(a[AL], b[AL])
+    return x > px * min(a[LA], b[LA]) and y > py * min(a[AL], b[AL])
+
+
+class Grade:
+    """Procura rápida das palavras perto de um lugar da página."""
+    LADO = 300
+
+    def __init__(self, palavras):
+        self.casas = collections.defaultdict(list)
+        for w in palavras:
+            self.inclui(w)
+
+    def _casas(self, x, y, la, al):
+        for a in range(x // self.LADO, (x + la) // self.LADO + 1):
+            for b in range(y // self.LADO, (y + al) // self.LADO + 1):
+                yield a, b
+
+    def inclui(self, w):
+        for c in self._casas(w[X], w[Y], w[LA], w[AL]):
+            self.casas[c].append(w)
+
+    def perto(self, w, dx=0, dy=0):
+        vistas = set()
+        for c in self._casas(w[X] - dx, w[Y] - dy, w[LA] + 2 * dx, w[AL] + 2 * dy):
+            for o in self.casas.get(c, ()):
+                if id(o) not in vistas:
+                    vistas.add(id(o))
+                    yield o
 
 
 def _pares(base, outra):
@@ -215,14 +252,59 @@ def _pares(base, outra):
     for i, b in enumerate(base):
         for k in range(bisect.bisect_left(ys, b[Y] - min(alto, 600)), bisect.bisect_right(ys, b[Y] + b[AL])):
             o = outra[ordem[k]]
-            if o[AL] < 4 * b[AL] and b[AL] < 4 * o[AL] and _mesmo_lugar(b, o):
+            if o[AL] < 4 * b[AL] and b[AL] < 4 * o[AL] and _encosta(b, o, 0.5, 0.5):
                 yield i, ordem[k]
 
 
-def combinar(leituras, margem=0.35, trocas=None):
-    """Combina as leituras de uma página. Devolve as palavras na ordem da leitura principal."""
-    base = leituras.get(BASE) or next((v for k, v in leituras.items() if k != "antiga" and v), None) or leituras["antiga"]
-    outras = {k: v for k, v in leituras.items() if v is not base and v}
+def _peso(tabela, nome, palavras):
+    conf = sum(w[CONF] for w in palavras) / len(palavras)
+    return tabela.get(nome, 0.5) * (0.3 + 0.7 * max(conf, 0) / 100)
+
+
+def _votar(cand, trocas=None):
+    """cand: [(palavras, leitura)], a primeira é a leitura de partida. Devolve as palavras da forma com mais apoio."""
+    textos = [" ".join(w[TXT] for w in ps) for ps, _ in cand]
+    chaves = [chave(t) for t in textos]
+    partida, nota0 = chaves[0], nota(textos[0])
+    votos = collections.Counter()
+    for (ps, nome), k in zip(cand, chaves):
+        votos[k] += _peso(VOTO, nome, ps)
+    total = sum(votos.values())
+    melhor, corte = partida, votos[partida] / total + (nota0 or 0) + MARGEM
+    for t, k in zip(textos[1:], chaves[1:]):
+        n = nota(t)
+        if not k or k == partida:
+            continue
+        if (n is None) != (nota0 is None):  # número e palavra só disputam quando quase todos os leitores concordam
+            if chaves.count(k) >= 3 and votos[k] > 2 * votos[partida]:
+                melhor = k
+                break
+            continue
+        if not 0.6 * len(partida) - 1 <= len(k) <= 1.5 * len(partida) + 2:
+            continue
+        pontos = votos[k] / total + (n or 0)
+        if pontos > corte:
+            melhor, corte = k, pontos
+    # entre as leituras que deram a palavra vencedora, a grafia (acento, pontuação, espaço) também vai a voto
+    grafias, dono = collections.Counter(), {}
+    for (ps, nome), t, k in zip(cand, textos, chaves):
+        if k == melhor:
+            grafias[t] += _peso(GRAFIA, nome, ps)
+            dono.setdefault(t, ps)
+    escolhida = max(grafias, key=grafias.get)
+    if melhor == partida and grafias[escolhida] <= grafias[textos[0]] + 0.15:
+        escolhida = textos[0]
+    if trocas is not None and escolhida != textos[0]:
+        trocas.append((textos[0], escolhida, [(t, nome) for t, (_, nome) in zip(textos, cand)]))
+    return dono[escolhida]
+
+
+def combinar(leituras, trocas=None):
+    """Combina as leituras de uma página, trecho a trecho, pela posição. Devolve as palavras escolhidas, com a posição."""
+    conhecidas_em = {k: qualidade(" ".join(w[TXT] for w in v))[1] * PARTIDA[k] for k, v in leituras.items() if k in PARTIDA and v}
+    partida = max(conhecidas_em, key=conhecidas_em.get) if conhecidas_em else "antiga"
+    base, outras = leituras[partida], {k: v for k, v in leituras.items() if k != partida and v}
+    # trecho = palavras da leitura de partida e das outras que se cobrem ("TRAB ALHO" x "TRABALHO")
     pai = list(range(len(base)))
 
     def raiz(x):
@@ -236,65 +318,239 @@ def combinar(leituras, margem=0.35, trocas=None):
         dono = collections.defaultdict(list)
         for i, j in _pares(base, o):
             dono[j].append(i)
-        for j, lst in dono.items():
-            for i in lst[1:]:
-                pai[raiz(i)] = raiz(lst[0])
+        for lista in dono.values():
+            for i in lista[1:]:
+                pai[raiz(i)] = raiz(lista[0])
         ligadas[nome] = dono
-    grupos, formas = collections.defaultdict(list), collections.defaultdict(lambda: collections.defaultdict(list))
-    for i in range(len(base)):
-        grupos[raiz(i)].append(i)
+    trechos = collections.defaultdict(list)
+    formas = collections.defaultdict(lambda: collections.defaultdict(list))
+    for i, w in enumerate(base):
+        trechos[raiz(i)].append(w)
     for nome, dono in ligadas.items():
         for j in sorted(dono):
             formas[raiz(dono[j][0])][nome].append(outras[nome][j])
-    nova = {}
-    for r, idx in grupos.items():
-        if r not in formas or len(idx) > 12:
+    res = []
+    for r, palavras in trechos.items():
+        if r in formas and len(palavras) <= 12:
+            palavras = _votar([(palavras, partida)] + [(ps, nome) for nome, ps in formas[r].items()], trocas)
+        res += palavras
+    grades = {k: Grade(v) for k, v in leituras.items() if v}
+    if len(outras) >= 2:
+        res = [w for w in res if not _ruido(w, grades)]
+    return _acrescentar(res, leituras, grades, partida)
+
+
+def _ruido(w, grades):
+    """Rabisco de assinatura, carimbo ou sujeira do papel que um leitor tomou por letra e os outros não."""
+    apoio = sum(any(_encosta(w, o, 0.25, 0.35) for o in g.perto(w)) for g in grades.values()) - 1
+    k = chave(w[TXT])
+    if not k:
+        return w[CONF] < 70 or apoio < 2
+    if apoio <= 0:
+        return not (len(k) > 2 and nota(w[TXT]) == 1 and w[CONF] >= 60)
+    return apoio == 1 and len(k) <= 2 and w[CONF] < 60
+
+
+def _acrescentar(res, leituras, grades, partida):
+    """Palavras que a leitura de partida não viu e outra viu: entram se outra leitura confirma ou se são palavra certa."""
+    grade = Grade(res)
+    for nome in ("b300", "t230", "t200", "pp", "antiga"):
+        if nome == partida or nome not in leituras:
             continue
-        texto_base = " ".join(base[i][TXT] for i in idx)
-        cand = [(texto_base, sum(base[i][CONF] for i in idx) / len(idx), BASE)]
-        cand += [(" ".join(p[TXT] for p in ps), sum(p[CONF] for p in ps) / len(ps), nome) for nome, ps in formas[r].items()]
-        votos = collections.Counter()
-        for t, c, nome in cand:
-            votos[chave(t)] += PESO.get(nome, 1) * (0.3 + 0.7 * max(c, 0) / 100)
-        total = sum(votos.values())
-        pontos = lambda t, n: votos[chave(t)] / total + (n or 0)
-        nb, kb = nota(texto_base), chave(texto_base)
-        corte, melhor = pontos(texto_base, nb) + margem, None
-        for t, c, nome in cand[1:]:
-            k, n = chave(t), nota(t)
-            if not k or k == kb or (n is None) != (nb is None) or not 0.6 * len(kb) - 1 <= len(k) <= 1.5 * len(kb) + 2:
+        linhas = collections.defaultdict(list)
+        for w in leituras[nome]:
+            k = chave(w[TXT])
+            if not k or any(_encosta(w, o, 0.25, 0.35) for o in grade.perto(w)):
                 continue
-            p = pontos(t, n)
-            if p > corte:
-                corte, melhor = p, k
-        if melhor:
-            forma = max((c * PESO.get(nome, 1), t) for t, c, nome in cand[1:] if chave(t) == melhor)[1]
-            if trocas is not None:
-                trocas.append((texto_base, forma, cand))
-            nova[idx[0]] = forma
-            nova.update(dict.fromkeys(idx[1:]))
-    return [w[:TXT] + [nova.get(i, w[TXT])] for i, w in enumerate(base) if nova.get(i, w[TXT]) is not None]
+            dx, dy = (900, 220) if len(k) > 3 else (200, 60)  # a mesma palavra logo ao lado: é repetição, não falta
+            x, y = _centro(w)
+            if any(chave(o[TXT]) == k and abs(_centro(o)[0] - x) < dx and abs(_centro(o)[1] - y) < dy
+                   for o in grade.perto(w, dx, dy)):
+                continue
+            linhas[tuple(w[:X])].append(w)
+        for palavras in linhas.values():
+            for w in palavras:
+                k, n = chave(w[TXT]), nota(w[TXT])
+                votos = sum(any(chave(o[TXT]) == k and _encosta(w, o, 0.5, 0.5) for o in g.perto(w))
+                            for outra, g in grades.items() if outra != nome)
+                certa = n == 1 and len(k) > 2
+                if (votos and (certa or n is None or votos > 1 or len(k) > 3)
+                        or certa and len(k) > 3 and w[CONF] >= 75 and nome != "antiga"
+                        or votos and n == 1 and len(palavras) >= 3):
+                    res.append(w)
+                    grade.inclui(w)
+    return res
 
 
-def texto(palavras):
-    """Uma linha do diário por linha de texto."""
-    linhas, anterior = [], None
+# ---------------------------------------------------------------- linhas e colunas
+def _inclinacao(palavras, h):
+    """Inclinação geral da página: mediana entre palavras vizinhas da mesma linha."""
+    grade, v = Grade(palavras), []
     for w in palavras:
-        if w[:X] != anterior:
-            linhas.append([])
-            anterior = w[:X]
-        linhas[-1].append(w[TXT])
-    return "\n".join(" ".join(x) for x in linhas)
+        x, y = _centro(w)
+        perto = [(o[X] - w[X] - w[LA], *_centro(o)) for o in grade.perto(w, 900) if o is not w]
+        perto = [(d, (oy - y) / (ox - x)) for d, ox, oy in perto if -5 < d < 1.2 * h and abs(oy - y) < 0.5 * h and ox > x]
+        if perto:
+            v.append(min(perto)[1])
+    return max(-0.05, min(0.05, statistics.median(v))) if len(v) > 30 else 0.0
+
+
+def _encadear(palavras, h, inclinacao):
+    """Linhas: cada palavra se liga à vizinha da esquerda na mesma altura. Aguenta página torta."""
+    linhas = []
+    for w in sorted(palavras, key=lambda w: w[X]):
+        x, melhor = _centro(w)[0], None
+        b = (w[Y], w[Y] + w[AL])
+        for linha in linhas:
+            u = linha[-1]
+            if x <= u[X] + 0.8 * u[LA]:
+                continue
+            inc = inclinacao
+            if len(linha) > 2:
+                p, q = _centro(linha[max(0, len(linha) - 6)]), _centro(u)
+                if q[0] - p[0] >= 300:
+                    inc = max(-0.06, min(0.06, (q[1] - p[1]) / (q[0] - p[0])))
+            cobre = 0
+            for u in linha[-3:]:
+                d = u[Y] + inc * (x - _centro(u)[0])
+                a, menor = (d, d + u[AL]), min(u[AL], w[AL])
+                if menor < 0.45 * h:  # traço, ponto, apóstrofo: basta o meio dele cair na faixa da outra palavra
+                    pq, gr = (a, b) if u[AL] < w[AL] else (b, a)
+                    if gr[0] - 0.15 * h <= (pq[0] + pq[1]) / 2 <= gr[1] + 0.15 * h:
+                        cobre = max(cobre, 0.9)
+                else:
+                    cobre = max(cobre, (min(a[1], b[1]) - max(a[0], b[0])) / menor)
+            if cobre >= 0.5:
+                custo = (1 - min(cobre, 1)) * 0.5 * h + max(w[X] - linha[-1][X] - linha[-1][LA], 0) * 0.03
+                if melhor is None or custo < melhor[0]:
+                    melhor = custo, linha
+        if melhor:
+            melhor[1].append(w)
+        else:
+            linhas.append([w])
+    # palavra curta que ficou sozinha porque a caixa da vizinha saiu larga demais: volta para a linha onde está
+    cheias, todas = [ln for ln in linhas if len(ln) > 2], []
+    for ln in linhas:
+        w = ln[0]
+        if len(ln) == 1 and len(chave(w[TXT])) <= 3:
+            for outra in cheias:
+                if outra[0][X] <= w[X] <= outra[-1][X] + outra[-1][LA] + 2 * h:
+                    u = min(outra, key=lambda o: abs(_centro(o)[0] - _centro(w)[0]))
+                    d = u[Y] + inclinacao * (_centro(w)[0] - _centro(u)[0])
+                    if min(d + u[AL], w[Y] + w[AL]) - max(d, w[Y]) > 0.5 * min(u[AL], w[AL]):
+                        outra.append(w)
+                        outra.sort(key=lambda o: o[X])
+                        break
+            else:
+                todas.append(ln)
+        else:
+            todas.append(ln)
+    return todas
+
+
+def _calha(palavras, larg, alt):
+    """Espaço vertical entre as duas colunas: (posição no meio da página, inclinação), ou None se a página não tem colunas."""
+    corpo = [w for w in palavras if w[Y] > 0.09 * alt and len(chave(w[TXT])) > 1]
+    if len(corpo) < 40:
+        return None
+    melhor = None
+    for s in (k * 0.005 for k in range(-8, 9)):
+        faixas = [(w[X] - s * (_centro(w)[1] - alt / 2), w[LA]) for w in corpo]
+        for x in range(int(larg * 0.38), int(larg * 0.64), 15):
+            cruza = sum(a + 3 < x < a + la - 3 for a, la in faixas)
+            if melhor and cruza > melhor[0]:
+                continue
+            folga = 0
+            if not cruza:
+                folga = (min((a for a, _ in faixas if a >= x - 3), default=larg)
+                         - max((a + la for a, la in faixas if a + la <= x + 3), default=0))
+            nota_ = (cruza, -folga, abs(s), abs(x - larg / 2), x, s)
+            if melhor is None or nota_[:4] < melhor[:4]:
+                melhor = nota_
+    cruza, x, s = melhor[0], melhor[4], melhor[5]
+    esq = sum(_centro(w)[0] - s * (_centro(w)[1] - alt / 2) < x for w in corpo)
+    if min(esq, len(corpo) - esq) < 0.12 * len(corpo) or cruza > max(6, 0.035 * len(corpo)):
+        return None
+    return x, s
+
+
+def _moda(valores, passo):
+    c = collections.Counter(round(v / passo) for v in valores)
+    return max(c, key=lambda k: c[k] + 0.6 * (c[k - 1] + c[k + 1])) * passo if c else None
+
+
+def montar(palavras, larg, alt):
+    """Linhas na ordem de leitura: coluna da esquerda inteira, depois a da direita, faixa por faixa (as faixas são
+    separadas pelas linhas que atravessam a página, como títulos)."""
+    letras = [w[AL] for w in palavras if len(chave(w[TXT])) > 1]
+    if not letras:
+        return [[w] for w in palavras]
+    h = statistics.median(letras)
+    palavras = [w for w in palavras if w[AL] < 3.2 * h or len(chave(w[TXT])) > 2]  # risco de assinatura lido como letra
+    inc = _inclinacao(palavras, h)
+    topo = lambda linha: statistics.mean(_centro(w)[1] - inc * _centro(w)[0] for w in linha)
+    em_ordem = lambda ps: sorted(_encadear(ps, h, inc), key=topo)
+    calha = _calha(palavras, larg, alt)
+    if not calha:
+        return [sorted(linha, key=lambda w: w[X]) for linha in em_ordem(palavras)]
+    meio = lambda w: calha[0] + calha[1] * (_centro(w)[1] - alt / 2)
+    esquerda = lambda w: _centro(w)[0] < meio(w)
+    corpo = [w for w in palavras if w[Y] > 0.09 * alt]
+    fim_esq = [max(w[X] + w[LA] - meio(w) for w in ln) for ln in em_ordem([w for w in corpo if esquerda(w)]) if len(ln) > 3]
+    ini_dir = [min(w[X] - meio(w) for w in ln) for ln in em_ordem([w for w in corpo if not esquerda(w)]) if len(ln) > 3]
+    fim_esq = _moda([v for v in fim_esq if -5 * h < v <= 0.5 * h], 0.25 * h)   # margem de dentro de cada coluna
+    ini_dir = _moda([v for v in ini_dir if -0.5 * h <= v < 5 * h], 0.25 * h)
+    fim_esq = -0.5 * h if fim_esq is None else fim_esq
+    ini_dir = 0.5 * h if ini_dir is None else ini_dir
+    inteiras, resto = [], []
+    for linha in em_ordem(palavras):
+        linha.sort(key=lambda w: w[X])
+        atravessa = min(w[Y] for w in linha) < 0.085 * alt  # cabeçalho da página
+        for a, b in zip(linha, linha[1:]):
+            if esquerda(a) and not esquerda(b):  # texto seguido por cima do espaço entre as colunas
+                invade = a[X] + a[LA] - meio(a) > fim_esq + 0.5 * h or b[X] - meio(b) < ini_dir - 0.5 * h
+                menor = min(a[AL], b[AL])
+                atravessa |= (invade or menor > 1.6 * h) and b[X] - a[X] - a[LA] < max(0.8 * h, 0.45 * menor)
+        atravessa |= any(w[X] + 0.15 * w[LA] < meio(w) < w[X] + 0.85 * w[LA] and len(chave(w[TXT])) > 2 for w in linha)
+        (inteiras if atravessa else resto).append(linha)
+    resto = [w for linha in resto for w in linha]
+    colunas = [em_ordem([w for w in resto if esquerda(w)]), em_ordem([w for w in resto if not esquerda(w)])]
+    saida = []
+    for inteira in [*inteiras, None]:
+        corte = topo(inteira) if inteira else float("inf")
+        for col in colunas:
+            n = sum(topo(linha) < corte for linha in col)
+            saida += col[:n]
+            del col[:n]
+        if inteira:
+            saida.append(inteira)
+    return [sorted(linha, key=lambda w: w[X]) for linha in saida]
+
+
+RX_N_COLADO = re.compile(r"^(\W{0,3})(LEI COMPLEMENTAR|LEI|DECRETO|PORTARIA|RESOLUÇÃO)\s*N\s?[^\w\s]{0,2}[º°o]?[^\w\s]{0,2}\s*(?=\d)", re.M)
+RX_REAIS = re.compile(r"\bR[S5§](?=\s?\d[\d.]*,\d\d\b)")
+
+
+def texto(linhas):
+    """Uma linha do diário por linha de texto. Desfaz dois enganos certos da leitura: "LEIN* 289" é "LEI Nº 289", e
+    "RS 1.000,00" é "R$ 1.000,00"."""
+    t = "\n".join(" ".join(w[TXT] for w in linha) for linha in linhas)
+    return RX_REAIS.sub("R$", RX_N_COLADO.sub(r"\1\2 Nº ", t))
 
 
 def _combinar_linha(linha):
     reg = json.loads(linha)
-    palavras = combinar(reg["r"])
-    t = texto(palavras)
-    total, boas = qualidade(t)
-    antes = qualidade(" ".join(w[TXT] for w in reg["r"]["antiga"]))
-    return {"a": reg["a"], "p": reg["p"], "t": reg["t"], "n": len(reg["r"]), "antes": antes, "depois": (total, boas),
-            "texto": t}
+    leituras, medida = reg["r"], reg["m"]
+    if reg["t"] == "com_imagem":
+        # página digital com imagem grande dentro: o texto digital fica como está; entra só o que está na imagem
+        digital = list(leituras["antiga"])
+        grades = {k: Grade(v) for k, v in leituras.items() if v}
+        novas = _acrescentar(digital, leituras, grades, "antiga")[len(leituras["antiga"]):]
+        t = texto(montar(novas, *medida)) if novas else ""
+    else:
+        t = texto(montar(combinar(leituras), *medida))
+    return {"a": reg["a"], "p": reg["p"], "t": reg["t"], "n": len(leituras),
+            "antes": qualidade(" ".join(w[TXT] for w in leituras["antiga"])), "depois": qualidade(t), "texto": t}
 
 
 def combinar_ano(ano, pasta):
@@ -318,11 +574,67 @@ def combinar_ano(ano, pasta):
           f"antes {a[1]} de {a[0]}, depois {d[1]} de {d[0]}")
 
 
+# ---------------------------------------------------------------- troca do texto no banco do ano
+def pontos(t):
+    """Palavras certas menos metade das que não existem: serve para comparar duas leituras da mesma página."""
+    total, boas = qualidade(t)
+    return boas - 0.5 * (total - boas)
+
+
+def texto_final(tipo, atual, novo):
+    """O texto que fica: o novo só entra se for melhor que o atual."""
+    if tipo == "com_imagem":
+        return atual if qualidade(novo)[1] < 5 or novo in atual else f"{atual}\n{novo}"
+    vantagem = 1.1 if tipo == "digital_ruim" else 1.0
+    return novo if novo and pontos(novo) >= vantagem * pontos(atual) else atual
+
+
+def aplicar(banco, textos):
+    """Troca o texto das páginas relidas no banco do ano, refaz os filtros e a busca. Grava BANCO.mudou com o nº de páginas."""
+    import sqlite3
+    sys.path.insert(0, str(Path(__file__).parent))
+    from comum import Classificador
+    con, cl = sqlite3.connect(banco), Classificador()
+    mudou, ficou, sem, editadas = 0, 0, 0, set()
+    with lzma.open(textos, "rt", encoding="utf-8") as f:
+        for reg in map(json.loads, f):
+            achado = con.execute("SELECT c.id, c.texto, m.edicao_id FROM edicoes e JOIN meta m ON m.edicao_id = e.id "
+                                 "JOIN conteudo c ON c.id = m.id WHERE e.arquivo = ? AND m.pagina = ?", (reg["a"], reg["p"])).fetchone()
+            if not achado:
+                sem += 1
+                continue
+            ident, atual, edicao = achado
+            if reg["t"] == "escaneada":
+                editadas.add(edicao)
+            novo = texto_final(reg["t"], atual or "", reg["texto"])
+            if novo == atual:
+                ficou += 1
+                continue
+            mudou += 1
+            con.execute("UPDATE conteudo SET texto = ? WHERE id = ?", (novo, ident))
+            t = cl.classificar(novo)
+            con.execute("UPDATE meta SET orgaos=?, areas=?, categorias=?, tipos=? WHERE id=?",
+                        (t["orgaos"], t["areas"], t["categorias"], t["tipos"], ident))
+    # o site avisa que o texto dessas edições foi lido de imagem e pode ter pequenos erros
+    marcadas = con.executemany("UPDATE edicoes SET ocr = 1 WHERE id = ? AND ocr <> 1", [(e,) for e in editadas]).rowcount
+    con.commit()
+    if mudou or marcadas > 0:
+        con.execute("INSERT INTO busca(busca) VALUES('rebuild')")
+        con.execute("INSERT INTO busca(busca) VALUES('optimize')")
+        con.commit()
+        con.execute("VACUUM")
+    con.close()
+    print(f"{Path(banco).name}: {mudou} página(s) com texto novo, {ficou} com o texto que já estava, {sem} fora do banco")
+    Path(f"{banco}.mudou").write_text(str(mudou + max(marcadas, 0)))
+
+
 if __name__ == "__main__":
     etapa, *args = sys.argv[1:] or [""]
     if etapa == "ler":
         ler(int(args[0]), int(args[1]), args[2])
     elif etapa == "combinar":
         combinar_ano(int(args[0]), args[1])
+    elif etapa == "aplicar":
+        aplicar(*args)
     else:
         sys.exit(__doc__)

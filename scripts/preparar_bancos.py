@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from atos import recriar_atos  # noqa: E402
+from atos import assinatura_localizadas, recriar_atos  # noqa: E402
 
 RAIZ = Path(__file__).resolve().parent.parent
 ARQUIVOS_REGRAS = ["scripts/atos.py", "scripts/comum.py", "config/classificacao.json"]
@@ -59,7 +59,8 @@ def main():
         fonte = assets.get(f"doe-{ano}.sqlite")
         if not fonte:
             continue
-        esperado = {"fonte_id": fonte["id"], "regras": regras}
+        # mudou uma lei da planilha publicada no ano (config/publicacoes_externas.csv): só os atos daquele ano são refeitos
+        esperado = {"fonte_id": fonte["id"], "regras": regras + assinatura_localizadas(ano)}
         destino = saida / ano / f"doe-{ano}.sqlite"
         destino.parent.mkdir(parents=True, exist_ok=True)
         nome_site, nome_marca = f"site-{ano}.sqlite", f"site-{ano}.json"
