@@ -209,12 +209,16 @@ def main():
               for nm in normas}
     normas += externas.como_normas(fora_doe, chaves)
     arq_em = Path(tempfile.mkdtemp()) / "ementario.sqlite"
-    n_normas, (n_rel, n_rel_ok) = ementario.gravar(normas, arq_em)
+    catalogo = ementario.catalogo_ale()  # leis da Assembleia: completa ementas ilegíveis e mostra os números que faltam
+    n_normas, (n_rel, n_rel_ok) = ementario.gravar(normas, arq_em, catalogo)
     tam_em, _, cfg_bancos["ementario"] = publicar_banco(arq_em, saida, "ementario")
+    with sqlite3.connect(arq_em) as c4:
+        por_ano, faltam = ementario.por_ano(c4), ementario.faltantes(c4, catalogo)
     arq_em.unlink(missing_ok=True)
     (saida / "ementario.json").write_text(json.dumps(
         {"normas": n_normas, "relacoes": n_rel, "tipos": EMENTARIO,
-         "anos": sorted({nm["ano"] for nm in normas}, reverse=True)}, ensure_ascii=False))
+         "anos": sorted({nm["ano"] for nm in normas}, reverse=True),
+         "por_ano": por_ano, "faltam": faltam}, ensure_ascii=False))  # aba Download: normas de cada ano em PDF
     print(f"Ementário: {n_normas} normas, {n_rel} relacionamentos ({n_rel_ok or 0} ligados), {tam_em/1e6:.0f} MB")
 
     # no arquivo público vai só onde a citação está (DOE, data, página), sem o trecho: ele pode ter nomes de pessoas

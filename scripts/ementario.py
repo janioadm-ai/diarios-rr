@@ -6,10 +6,13 @@ título no estilo do SAPL, número, ementa, órgão, data do ato, publicação (
 texto integral e RELACIONAMENTOS lidos da ementa (Altera / Revoga / Regulamenta ... e o inverso:
 "Alterado(a) por ...").
 """
+import json
 import re
 import sqlite3
 import sys
 import unicodedata
+from collections import Counter
+from difflib import SequenceMatcher
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -37,7 +40,8 @@ CREATE TABLE normas (
     republicacoes TEXT,          -- JSON: outras publicações do mesmo ato (republicação, retificação)
     veiculo TEXT,                -- só para atos publicados FORA do DOE (ex.: "Diário da ALE"); NULL = DOE
     observacao TEXT,             -- ex.: "Promulgada pelo Presidente da ALE após veto rejeitado"
-    situacao TEXT                -- só externos: fora_do_doe | anterior_ao_acervo | publicacao_nao_informada
+    situacao TEXT,               -- só externos: fora_do_doe | anterior_ao_acervo | publicacao_nao_informada
+    esfera TEXT                  -- NULL = ato do Estado; "municipal" ou "federal" = ato de outro ente publicado no DOE
 );
 CREATE INDEX ix_n_tipo ON normas(tipo, id);
 CREATE INDEX ix_n_numero ON normas(numero_base);
@@ -66,6 +70,57 @@ VERBO_ROTULO = {"revoga": "Revoga", "altera": "Altera", "alteram": "Altera", "re
                 "suspende": "Suspende", "consolida": "Consolida", "complementa": "Complementa",
                 "modifica": "Altera", "torna sem efeito": "Torna sem efeito", "convalida": "Convalida",
                 "ratifica": "Ratifica"}
+
+
+# O Diário do Estado também publica leis e decretos de municípios e já republicou lei federal. Quem assina aparece no
+# começo do ato ("A PREFEITA MUNICIPAL DE BONFIM/RR, faço saber..."). Vale a PRIMEIRA fórmula: o nome do Governador
+# reaparece no expediente do diário, e a ementa de um decreto do Estado pode citar um prefeito.
+RX_ESTADO = re.compile(r"^\W*[OA0]?\s*G\s?O\s?V\s?E\s?R\s?N\s?A\s?D\s?O\s?R\s?A?\s+D", re.I | re.M)
+RX_MUNICIPIO = re.compile(r"^\W*(?:[OA0]\s+PREFEIT[OA]\b|PREFEIT[OA]\s+MUNICIPAL\b|(?:[OA0]\s+)?C[ÂA]MARA\s+MUNICIPAL\b)",
+                          re.I | re.M)
+RX_UNIAO = re.compile(r"Presidente\s+da\s+Rep[úu]blica[\s\S]{0,300}Congresso\s+Nacional", re.I)
+
+# "LEI N.º 377" lido por imagem como "LEI N.2 377" ou "LEI N.11 380": o "º" virou algarismo. Só vale até 2014, quando
+# as leis do Estado ainda tinham três algarismos (a nº 1.000 é de 2015).
+RX_ORDINAL_LIDO_COMO_NUMERO = re.compile(r"^LEI\s+N\.\s?\d{1,2}\s+(\d{3})\s+DE\b", re.I)
+
+# --- limpeza da ementa: o que gruda nela quando o diário tem duas colunas ou muda de página
+_MES = "JANEIRO|FEVEREIRO|MAR[ÇC]O|ABRIL|MAIO|JUNHO|JULHO|AGOSTO|SETEMBRO|OUTUBRO|NOVEMBRO|DEZEMBRO"
+# cabeçalho de página: "BOA VISTA, 27 DE DEZEMBRO DE 2016 Diário Oficial Nº. 2910 PÁG.9"
+RX_PAGINA = re.compile(
+    r"(?:Rua\s+Coronel\s+P[ií ì]nto,\s*210\s*-\s*Centro\s*-\s*69\.301-150\s*)?(?:Di[áa]rio\s+Oficial\s+(?=P[ÁA]G))?"
+    r"(?:P[ÁA]G\.?\s*\d*\s*)?(?:(?:\w+|D\s?i\s?á\s?r\s?i\s?o)\s+Oficia[li]\s+)?"
+    rf"BOA\s*VISTA,\s*\d{{1,2}}[º°]?\s+DE\s+(?:{_MES})\s+DE\s+\d{{4}}(?:\s*\d{{1,3}}(?=\s+Di[áa]rio))?"
+    r"(?:\s*Di[áa]rio\s+Oficial(?:\s+N[º°o]\.?\s*\d+)?)?(?:\s*P[ÁA]G\.?\s*\d*)?")
+# marca do cabeçalho novo do diário ("IMPRENSA OFICIAL 1944"), no começo ou no fim
+RX_MARCA = re.compile(r"^(?:IMPRENSA\s+)?OFICIAL\s+(?=[A-ZÀ-Ý\d])|\s+(?:IMPRENSA\s+)?OFICIAL(?=(?:\s+1944)?$)")
+# daqui em diante não é mais ementa: quem assina ou o expediente do diário
+RX_FIM_EMENTA = re.compile(
+    r"\s*(?:\b[OA0ÒÓ]\s+)?(?:\bGOVERNADORA?\s+D[OAE]\b|\bGOVERNO\s+DO\s+ESTADO\s+DE\s+RORAIMA|\bPRESIDENTE\s+DA\s+ASSEMBL[EÉ]IA|"
+    r"\bPREFEIT[OA]\s+(?:MUNICIPAL|D[OE])\b|\bC[ÂA]MARA\s+MUNICIPAL,|"
+    r"\bESTADO\s+DE\s+RORAIMA\s+(?:DI[ÁA]RIO\s+OFICIAL|SUELY\s+CAMPOS|FRANCISCO\s+DE\s+ASSIS)|\bE\s+S\s+T\s+A\s+D\s+O\b).*$", re.S)
+# palavra com que uma ementa começa: "Dispõe sobre...", "Altera a Lei..."
+_VERBO = ("abre|acrescenta|acresce|adota|afeta|altera|amplia|anula|aprova|assegura|autoriz[ao]|cancela|concede|confere|considera|consolida|"
+          "constitui|convalida|convoca|corrige|credencia|cria|decreta|declara|declaração|define|delega|delegação|denomina|descentraliza|"
+          "determina|disciplina|disp[õo]e|dá|estabelece|estende|estima|exige|extingue|fica|fixa|garante|homologa|inclui|incorpora|insere|"
+          "institui|introduz|isenta|licencia|modifica|obriga|outorga|permite|prioriza|pro[íi]be|promove|prop[õo]e|prorroga|ratifica|reajusta|"
+          "reconhece|reconvoca|reestrutura|regula|regulamentam?|regulamentado|republicação|rerratifica|restabelece|restitui|retifica|reverte|"
+          "revigora|revoga|suprime|suspende|torna|transfere|transforma|veda|vincula|ofi?cializada")
+RX_COMECO = re.compile(rf"^\W*(?:{_VERBO})r?\b", re.I)
+RX_COMECO_ENTRE_ASPAS = re.compile(rf"^.{{1,260}}?[“\"]\s*(?=(?:{_VERBO})\b)", re.I | re.S)
+# cabeçalho de outro ato no meio do texto (página em duas colunas): "DECRETO Nº 28.585-E DE 13 DE MARÇO DE 2020"
+RX_OUTRO_ATO = re.compile(rf"(?:DECRETO|LEI|PORTARIA|RESOLU[ÇC][ÃA]O)\s[^a-z]{{3,40}}\sDE\s+\d{{1,2}}[º°]?\s+DE\s+(?:{_MES})")
+# sinais de que já é o corpo do ato, e não a ementa
+RX_CORPO = re.compile(r"\bArt\.?\s*\d+\s*[º°o]?\W+[A-ZÀ-Ý][a-zà-ÿ]|\bCONSIDERANDO\b|\bDECRETA\b|\bR\s?E\s?S\s?O\s?L\s?V\s?E\b|:\s+I\s*[-–]")
+# assinatura ou expediente no lugar da ementa
+RX_SEM_EMENTA = re.compile(r"\W*$|(?:Governador|Pal[áa]cio Senador|Secretári[ao]|ANTONIO DENARIUM\W*$|ESTADO DE RORAIMA\b)")
+RX_ARTIGO_1 = re.compile(r"\bArt(?:igo)?\.?\s*1\s*[º°oª]?\W+(?=[A-ZÀ-Ý])[\s\S]{15,260}")
+# documento ou nome de pessoa (em maiúsculas): esse trecho do ato não vira ementa
+RX_DOCUMENTO = re.compile(r"\bCPF\b|\bRG\b|matr[íi]cula", re.I)
+RX_NOME = re.compile(r"\b[A-ZÀ-Ý]{2,}(?:\s+(?:D[AEO]S?\s+)?[A-ZÀ-Ý]{3,})+\b")
+# palavra partida no fim da linha do diário: "provi- dências"
+RX_PARTIDA = re.compile(r"([A-Za-zÀ-ÿ]{2,})- ([a-zà-ÿ]{2,})")
+RX_PALAVRA = re.compile(r"[A-Za-zÀ-ÿ]+(?:-[A-Za-zÀ-ÿ]+)*")
 
 
 def _sem_acento(t):
@@ -104,6 +159,104 @@ def _titulo(tipo, numero, data_ato, cabecalho):
     return t
 
 
+def esfera(tipo, texto):
+    """De quem é a lei ou o decreto: None = do Estado; "municipal" ou "federal" = de outro ente, publicado no DOE."""
+    if not tipo.startswith(("Lei", "Decreto")):
+        return None
+    inicio = (texto or "")[:2500]
+    estado, municipio = RX_ESTADO.search(inicio), RX_MUNICIPIO.search(inicio)
+    if municipio and not (estado and estado.start() < municipio.start()):
+        return "municipal"
+    return "federal" if not estado and RX_UNIAO.search(inicio) else None
+
+
+def limpar_ementa(ementa):
+    """Tira da ementa o que é da página, e não dela: cabeçalho do diário, assinatura, expediente, aspas sem par."""
+    e = re.sub(r"\s+", " ", re.sub(r"[\u0600-\u06ff]", "", ementa or "")).strip()  # há letra árabe solta no PDF de 08/10/2015
+    e = re.sub(r"\s*\bVoltar ao topo\b", " ", RX_PAGINA.sub(" ", e)).strip()
+    if RX_MARCA.search(e):
+        e = re.sub(r"(?:^|\s)1944\b", "", RX_MARCA.sub("", e), count=1).strip()
+    if (m := RX_FIM_EMENTA.search(e)) and (m.start() >= 20 or not m.start()):
+        e = e[:m.start()].rstrip(" ,-–")
+        if e and not re.search(r"(?:[.;!)”\"’']|provid[êe]ncias)$", e):
+            e += "…"  # a frase foi interrompida pela página: avisa que falta o resto
+    if not RX_COMECO.match(e) and (m := RX_COMECO_ENTRE_ASPAS.match(e)):  # texto da outra coluna antes das aspas da ementa
+        e = e[m.end():]
+        if (f := re.search(r"[”\"]|(?<=[a-zà-ÿ]{4})\.\s+(?=[a-zà-ÿ])", e)) and f.start() >= 20:  # fim das aspas ou da frase
+            e = e[:f.start()]
+    e = re.sub(r"\s+", " ", e).strip(" -–")
+    if m := re.fullmatch(r"[“\"]([^“”\"]+)[”\"][.;]?", e):  # ementa inteira entre aspas
+        e = m[1].strip()
+    for abre, fecha in ("“”", '""'):
+        if e.count('"') % 2 if abre == fecha else e.count(abre) != e.count(fecha):
+            e = re.sub(rf"^[{abre}{fecha}]\s*|\s*[{abre}{fecha}](?=[.;]?$)", "", e)
+    return e.strip()
+
+
+def ementa_do_texto(l):
+    """Ementa inteira, relida do texto do ato: a extração para em 420 letras, e a ementa vai até a fórmula de quem assina."""
+    texto = re.sub(r"\s+", " ", l["texto"] or "")[:6000]
+    i = texto.find(l["ementa"][:40])
+    fim = RX_FIM_EMENTA.search(texto, i) if i >= 0 else None
+    if not fim or not 20 <= fim.start() - i <= 1500 or any(rx.search(texto, i, fim.start()) for rx in (RX_OUTRO_ATO, RX_CORPO, RX_DOCUMENTO)):
+        return None
+    return limpar_ementa(texto[i:fim.start() + 60])
+
+
+def _palavras(t):
+    return re.findall(r"[a-z0-9]+", _sem_acento(t or ""))
+
+
+def ementa_do_catalogo(l, fichas):
+    """Ementa da ficha da Assembleia, só se as palavras e os números dela estiverem, em ordem, no texto do diário.
+
+    O diário é a fonte: o catálogo tem erros de digitação (valor de crédito, número de emenda) e, às vezes, a ementa de
+    outra lei. Por isso ele só completa o que não deu para ler, e só quando o próprio diário confirma."""
+    x = fichas.get((l["tipo"], l["numero_base"], (l["data_ato"] or "")[:4]))
+    if not x or l.get("esfera"):
+        return None
+    oficial = limpar_ementa(x["ementa"])
+    a, b = _palavras((l["texto"] or "")[:6000]), _palavras(oficial)
+    if not b or not RX_COMECO.match(oficial) or not {p for p in b if p.isdigit()} <= set(a):
+        return None
+    iguais = sum(m.size for m in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks())
+    return oficial if iguais >= 0.85 * len(b) else None
+
+
+def arrumar_ementas(linhas, catalogo=()):
+    """Deixa as ementas legíveis: limpa o que é da página, relê do diário a que ficou cortada, refaz palavras partidas
+    ("provi- dências", "pós- graduação") e, se ainda assim não deu para ler, usa a do catálogo da Assembleia (leis) ou o
+    começo do art. 1º (sem nomes nem documentos de pessoas)."""
+    vistas = Counter()
+    for l in linhas:
+        l["lida"] = l["ementa"]  # os relacionamentos continuam vindo da ementa como o extrator a leu
+        l["mista"] = not RX_COMECO.match(l["ementa"] or "") and bool(RX_COMECO_ENTRE_ASPAS.match(l["ementa"] or ""))
+        l["ementa"] = limpar_ementa(l["ementa"])
+        if l["ementa"].endswith("…") and l["tipo"].startswith(("Lei", "Decreto")) and RX_COMECO.match(l["ementa"]):
+            l["ementa"] = ementa_do_texto(l) or l["ementa"]
+        vistas.update(p.lower() for p in RX_PALAVRA.findall(RX_PARTIDA.sub(" ", l["ementa"])))
+
+    def juntar(m):  # só junta quando a palavra inteira, com ou sem hífen, aparece em alguma outra ementa
+        inteira, com_hifen = m[1] + m[2], f"{m[1]}-{m[2]}"
+        a, b = vistas[inteira.lower()], vistas[com_hifen.lower()]
+        return m[0] if not (a or b) else inteira if a >= b else com_hifen
+
+    fichas = {}
+    for x in catalogo:
+        numero = str(x["numero"]).replace(".", "")
+        if numero.isdigit():
+            fichas[TIPO_DO_CATALOGO.get(x["tipo"]), int(numero), (x.get("data") or "")[:4]] = x
+    for l in linhas:
+        e = RX_PARTIDA.sub(juntar, l["ementa"])
+        if l.pop("mista") or not RX_COMECO.match(e) or e.endswith("…"):
+            e = ementa_do_catalogo(l, fichas) or e
+        if RX_SEM_EMENTA.match(e):
+            m = RX_ARTIGO_1.search(re.sub(r"\s+", " ", (l["texto"] or "")[:6000]))
+            artigo = RX_PARTIDA.sub(juntar, m[0]).rsplit(" ", 1)[0] + "…" if m and not (RX_DOCUMENTO.search(m[0]) or RX_NOME.search(m[0])) else ""
+            e = f"Ementa não localizada. {artigo or 'Veja o texto da publicação.'}"
+        l["ementa"] = e
+
+
 def coletar(caminho):
     """Lê as normas do ementário de um banco anual doe-AAAA.sqlite (com tabelas atos/atos_texto)."""
     linhas = []
@@ -119,12 +272,14 @@ def coletar(caminho):
              f"WHERE a.rotina = '' AND a.tipo IN ({','.join('?' * len(EMENTARIO))})")
         for r in con.execute(q, EMENTARIO):
             (aid, tipo, numero, nb, data_ato, data_pub, cab, ementa, orgao, pagina, edicao, url, copia, texto) = r
+            if tipo == "Lei ordinária" and data_pub < "2015" and (m := RX_ORDINAL_LIDO_COMO_NUMERO.match(cab or "")):
+                numero, nb = m.group(1), int(m.group(1))
             data_ref = data_ato if data_ato and data_ato <= data_pub else data_pub
             linhas.append({"ordem": (data_ref, ano_db, aid), "ano": int(data_ref[:4]), "tipo": tipo,
                            "titulo": _titulo(tipo, numero, data_ato, cab), "numero": numero, "numero_base": nb,
                            "data_ato": data_ato, "data_pub": data_pub, "ementa": ementa, "orgao": orgao,
                            "edicao": edicao, "pagina": pagina, "url_original": url, "url_copia": copia,
-                           "texto": texto})
+                           "texto": texto, "esfera": esfera(tipo, texto)})
         con.close()
     return linhas
 
@@ -163,9 +318,9 @@ def deduplicar(linhas):
     return unicas
 
 
-def gravar(linhas, destino):
-    import json
+def gravar(linhas, destino, catalogo=()):
     linhas = deduplicar(linhas)
+    arrumar_ementas(linhas, catalogo)
     linhas.sort(key=lambda x: x["ordem"])
 
     Path(destino).unlink(missing_ok=True)
@@ -174,11 +329,11 @@ def gravar(linhas, destino):
     indice = {}  # (família, número, ano) -> id ; (família, número) -> [ids]
     for i, l in enumerate(linhas, 1):
         l["id"] = i
-        out.execute("INSERT INTO normas VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        out.execute("INSERT INTO normas VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (i, l["ano"], l["tipo"], l["titulo"], l["numero"], l["numero_base"], l["data_ato"],
                      l["data_pub"], l["ementa"], l["orgao"], l["edicao"], l["pagina"], l["url_original"],
                      l["url_copia"], json.dumps(l["repub"], ensure_ascii=False) if l.get("repub") else None,
-                     l.get("veiculo"), l.get("observacao"), l.get("situacao")))
+                     l.get("veiculo"), l.get("observacao"), l.get("situacao"), l.get("esfera")))
         out.execute("INSERT INTO textos VALUES (?,?)", (i, l["texto"]))
         fam = FAMILIA.get(NOME_TIPO.get(l["tipo"], ""))
         if fam and l["numero_base"] is not None:
@@ -187,7 +342,7 @@ def gravar(linhas, destino):
 
     # relacionamentos lidos da ementa
     for l in linhas:
-        ementa = l["ementa"] or ""
+        ementa = l["lida"] or ""
         vistos = set()
         for m in RX_REF.finditer(ementa):
             fam = _familia_ref(m.group("esp"))
@@ -220,6 +375,48 @@ def gravar(linhas, destino):
     rel = out.execute("SELECT COUNT(*), SUM(destino IS NOT NULL) FROM relacoes").fetchone()
     out.close()
     return n, rel
+
+
+def por_ano(con):
+    """{tipo: {ano: quantidade}}: na aba Download, a pessoa vê quantas normas há em cada ano antes de baixar."""
+    contagem = {}
+    for tipo, ano, n in con.execute("SELECT tipo, ano, COUNT(*) FROM normas GROUP BY tipo, ano"):
+        contagem.setdefault(tipo, {})[ano] = n
+    return contagem
+
+
+CATALOGO_ALE = Path(__file__).resolve().parent.parent / "rastreador" / "semente" / "sapl.json"
+TIPO_ALE = {"Lei ordinária": 2, "Lei complementar": 3}  # código do tipo no SAPL da Assembleia
+TIPO_DO_CATALOGO = {codigo: tipo for tipo, codigo in TIPO_ALE.items()}
+
+
+def catalogo_ale(caminho=CATALOGO_ALE):
+    """Cópia guardada do catálogo de leis da Assembleia (SAPL); vazio se o arquivo não existir."""
+    return json.loads(Path(caminho).read_text(encoding="utf-8")) if Path(caminho).exists() else []
+
+
+def faltantes(con, catalogo):
+    """Leis do Estado que ainda não estão no ementário: {tipo: {ano: [[número, id da ficha no SAPL ou 0], ...]}}.
+
+    A numeração das leis é contínua, então um número pulado é uma lei que falta (ou um número que nunca foi usado).
+    O ano vem do catálogo da Assembleia; sem ficha, é o da última lei conhecida antes daquele número."""
+    saida = {}
+    for tipo, codigo in TIPO_ALE.items():
+        temos = dict(con.execute("SELECT numero_base, ano FROM normas WHERE tipo = ? AND esfera IS NULL", (tipo,)))
+        fichas = {}
+        for x in catalogo:
+            numero = str(x["numero"]).replace(".", "")
+            if x["tipo"] == codigo and numero.isdigit() and x.get("data"):
+                fichas[int(numero)] = (int(x["data"][:4]), x["id"])
+        ano = None
+        for n in range(1, max([*temos, *fichas], default=0) + 1):
+            if n in temos:
+                ano = temos[n]
+                continue
+            ano, ficha = fichas.get(n, (ano, 0))
+            if ano:
+                saida.setdefault(tipo, {}).setdefault(ano, []).append([n, ficha])
+    return saida
 
 
 if __name__ == "__main__":

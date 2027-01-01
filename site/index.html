@@ -104,10 +104,16 @@
   .baixar{margin:6px 0 6px;border:1px solid var(--borda);border-radius:12px;padding:16px 18px;display:flex;flex-wrap:wrap;align-items:center;gap:12px 16px;background:#f5f8fc}
   .baixar .tit{display:flex;align-items:center;gap:10px;font-weight:500;font-size:15px;color:#0b4ea2;flex:1 1 260px}
   .baixar .tit small{display:block;font-weight:400;color:var(--suave);font-size:12.5px}
-  .baixar select{font:inherit;font-size:14px;padding:9px 10px;border:1px solid var(--borda);border-radius:8px;background:#fff;min-width:120px}
-  .baixar .vols{display:flex;flex-wrap:wrap;gap:8px}
-  .baixar a.btn{display:inline-flex;align-items:center;gap:8px;border:1.5px solid var(--azul);background:#fff;color:var(--azul);font:700 14.5px Roboto,sans-serif;border-radius:6px;cursor:pointer;text-decoration:none;transition:background .15s;padding:9px 16px;min-height:42px}
-  .baixar a.btn:hover{background:#e8f0fb}
+  .baixar select{font:inherit;font-size:14px;padding:9px 10px;border:1px solid var(--borda);border-radius:8px;background:#fff;width:152px}
+  .baixar .vols{display:flex;flex-wrap:wrap;gap:8px;min-width:228px}
+  .baixar .vols .btn{flex:1 1 auto;justify-content:center}
+  .baixar .btn{display:inline-flex;align-items:center;gap:8px;border:1.5px solid var(--azul);background:#fff;color:var(--azul);font:700 14.5px Roboto,sans-serif;border-radius:6px;cursor:pointer;text-decoration:none;transition:background .15s;padding:9px 16px;min-height:42px}
+  .baixar .btn:hover{background:#e8f0fb}
+  #normasAno{display:grid;gap:12px;margin-top:22px}
+  #normasAno .baixar{margin:0}
+  #normasAno .vols{max-width:228px}
+  .baixar .aviso a{color:var(--azul)}
+  @media(max-width:820px){.baixar .vols,#normasAno .vols{max-width:none;flex:1 1 228px}}
   .baixar[hidden]{display:none}
   .baixar .aviso{font-size:13px;color:var(--suave)}
   .mais[hidden]{display:none}
@@ -203,7 +209,9 @@
   .lei .l-anexo{text-align:center;text-indent:0;font-weight:700;margin-top:26px;color:#0b4ea2}
   .lei b{font-weight:700}
   .painel .repub{font-size:13px;margin:-6px 0 14px;color:var(--suave)}
-  .painel .repub a{color:var(--azul);text-decoration:none}
+  .painel .repub a,.painel .cortado a{color:var(--azul)}
+  .painel .repub a{text-decoration:none}
+  .painel .cortado{font-size:14px;line-height:1.55;margin:0 0 16px;padding:10px 14px;background:#fff4cc;color:#4d3b00;border-radius:6px}
   @media print{body>*:not(.painel){display:none!important}.painel{position:static;background:none;padding:0}.painel .folha{box-shadow:none;max-width:none;padding:0}.painel .acoes-p{display:none}.lei{font-size:12pt}.lei .l-ementa{color:#000}.lei .l-tit{color:#000}}
   .vazio,.erro{text-align:center;color:var(--suave);padding:40px 0;font-size:14px}
   .erro{color:#b3261e}
@@ -403,6 +411,8 @@ addEventListener('message',e=>{if(!OK.test(e.origin)||!e.data||e.data.portal!==1
       <div class="vols" id="volsPdf"></div>
     </section>
     <p class="nota">Escolha o ano para ver o tamanho do arquivo antes de baixar. Anos grandes são divididos em volumes.</p>
+    <div id="normasAno"></div>
+    <p class="nota" id="normasAno-nota" hidden>As leis promulgadas pela Assembleia abrem no Diário da ALE, e as de 1991 a 1997, no SAPL. “Decretos normativos” não inclui os tributários, de calamidade, de imóveis, de ponto facultativo e de créditos orçamentários, que têm tipo próprio nas abas Ementário e Créditos.</p>
   </section>
 
   <footer class="rodape">
@@ -1175,7 +1185,7 @@ async function dPesquisar(ev){
   $("#d-pdf").hidden = false;
 }
 
-// ---- PDF do extrato (jsPDF + Roboto, carregados só quando a pessoa pede o arquivo)
+// ---- base dos PDFs do site, o Extrato e as normas do ano (jsPDF + Roboto, carregados só quando a pessoa pede o arquivo)
 let dPdfLib = null;
 function dCarregar(){
   if(dPdfLib) return dPdfLib;
@@ -1186,65 +1196,77 @@ function dCarregar(){
     return btoa(bin);
   });
   dPdfLib = Promise.all([script("vendor/jspdf.umd.min.js"), fonte("Roboto-Regular.ttf"), fonte("Roboto-Bold.ttf"), fonte("Roboto-Italic.ttf")])
-    .then(([, reg, neg, ita]) => ({reg, neg, ita}));
+    .then(([, reg, neg, ita]) => ({reg, neg, ita})).catch(e => { dPdfLib = null; throw e; });  // sem internet agora: tenta de novo no próximo clique
   return dPdfLib;
+}
+// Folha A4 com a faixa da bandeira, o título, o quadro de informações, a quebra de página e o rodapé. P.y é a altura atual.
+async function novoPdf(opcoes = {}){
+  const fn = await dCarregar();
+  const doc = new window.jspdf.jsPDF({unit: "mm", format: "a4", ...opcoes});
+  doc.addFileToVFS("Roboto-Regular.ttf", fn.reg); doc.addFont("Roboto-Regular.ttf", "Roboto", "normal");
+  doc.addFileToVFS("Roboto-Bold.ttf", fn.neg); doc.addFont("Roboto-Bold.ttf", "Roboto", "bold");
+  doc.addFileToVFS("Roboto-Italic.ttf", fn.ita); doc.addFont("Roboto-Italic.ttf", "Roboto", "italic");
+  const W = 210, M = 16, L = W - 2 * M, AZUL = [11, 78, 162], CINZA = [95, 99, 104], TX = [32, 33, 36];
+  const agora = new Date();
+  const gerado = `${String(agora.getDate()).padStart(2, "0")}/${String(agora.getMonth() + 1).padStart(2, "0")}/${agora.getFullYear()} às ${agora.getHours()}h${String(agora.getMinutes()).padStart(2, "0")}`;
+  const P = {doc, W, M, L, AZUL, CINZA, TX, gerado, y: 0};
+  P.faixa = () => { [[0, 70, [11, 78, 162]], [80, 80, [19, 138, 62]], [160, 30, [244, 194, 13]], [190, 20, [214, 43, 43]]].forEach(([x, w, c]) => { doc.setFillColor(...c); doc.rect(x, 0, w, 2.2, "F"); }); };
+  P.novaPagina = () => { doc.addPage(); P.faixa(); P.y = 14; };
+  P.precisa = h => { if(P.y + h > 280) P.novaPagina(); };
+  const linha = (tam, entre = 0.45) => tam * 0.3528 * (1 + entre);
+  P.texto = (t, tam, estilo, cor, larg = L, x = M, entre = 0.45) => {
+    doc.setFont("Roboto", estilo); doc.setFontSize(tam); doc.setTextColor(...cor);
+    const ls = doc.splitTextToSize(String(t), larg), h = linha(tam, entre);
+    for(const l of ls){ P.precisa(h); doc.text(l, x, P.y + h * 0.8); P.y += h; }
+  };
+  P.altura = (t, tam, estilo, larg = L) => { doc.setFont("Roboto", estilo); doc.setFontSize(tam); return doc.splitTextToSize(String(t), larg).length * linha(tam); };
+  P.abertura = (titulo, info) => {
+    P.faixa(); P.y = 16;
+    P.texto("Consulte o DOE · Diário Oficial do Estado de Roraima", 9, "normal", CINZA);
+    P.y += 2; P.texto(titulo, 20, "bold", AZUL);
+    P.y += 2;
+    doc.setFillColor(232, 240, 251); doc.setDrawColor(183, 204, 235);
+    const hBox = info.length * 6 + 6; doc.roundedRect(M, P.y, L, hBox, 2, 2, "FD");
+    let yy = P.y + 7;
+    for(const [k, v] of info){ doc.setFont("Roboto", "bold"); doc.setFontSize(9.5); doc.setTextColor(...CINZA); doc.text(k, M + 5, yy);
+      doc.setFont("Roboto", "normal"); doc.setTextColor(...TX); doc.text(doc.splitTextToSize(v, L - 50)[0], M + 42, yy); yy += 6; }
+    P.y += hBox + 5;
+  };
+  P.rodape = quem => {
+    const tot = doc.getNumberOfPages();
+    for(let p = 1; p <= tot; p++){
+      doc.setPage(p); doc.setFont("Roboto", "normal"); doc.setFontSize(7.8); doc.setTextColor(...CINZA);
+      doc.text(`${quem} · gerado em ${gerado} · ${location.host || "Consulte o DOE"}`, M, 290);
+      doc.text(`${p}/${tot}`, W - M, 290, {align: "right"});
+    }
+  };
+  return P;
 }
 async function dGerarPdf(){
   const D = EXTRATO; if(!D || !D.linhas.length) return;
   const bt = $("#d-pdf"); bt.disabled = true; bt.textContent = "Gerando…";
   try{
-    const fn = await dCarregar();
-    const doc = new window.jspdf.jsPDF({unit: "mm", format: "a4"});
-    doc.addFileToVFS("Roboto-Regular.ttf", fn.reg); doc.addFont("Roboto-Regular.ttf", "Roboto", "normal");
-    doc.addFileToVFS("Roboto-Bold.ttf", fn.neg); doc.addFont("Roboto-Bold.ttf", "Roboto", "bold");
-    doc.addFileToVFS("Roboto-Italic.ttf", fn.ita); doc.addFont("Roboto-Italic.ttf", "Roboto", "italic");
-    const W = 210, M = 16, L = W - 2 * M, AZUL = [11, 78, 162], CINZA = [95, 99, 104], TX = [32, 33, 36];
-    let y = 0;
-    const agora = new Date();
-    const gerado = `${String(agora.getDate()).padStart(2, "0")}/${String(agora.getMonth() + 1).padStart(2, "0")}/${agora.getFullYear()} às ${agora.getHours()}h${String(agora.getMinutes()).padStart(2, "0")}`;
-    const faixa = () => { [[0, 70, [11, 78, 162]], [80, 80, [19, 138, 62]], [160, 30, [244, 194, 13]], [190, 20, [214, 43, 43]]].forEach(([x, w, c]) => { doc.setFillColor(...c); doc.rect(x, 0, w, 2.2, "F"); }); };
-    const novaPagina = () => { doc.addPage(); faixa(); y = 14; };
-    const precisa = h => { if(y + h > 280) novaPagina(); };
-    const texto = (t, tam, estilo, cor, larg = L, x = M, entre = 0.45) => {
-      doc.setFont("Roboto", estilo); doc.setFontSize(tam); doc.setTextColor(...cor);
-      const ls = doc.splitTextToSize(String(t), larg), h = tam * 0.3528 * (1 + entre);
-      for(const l of ls){ precisa(h); doc.text(l, x, y + h * 0.8); y += h; }
-    };
-    faixa(); y = 16;
-    texto("Consulte o DOE · Diário Oficial do Estado de Roraima", 9, "normal", CINZA);
-    y += 2; texto("Extrato de publicações no DOE", 20, "bold", AZUL);
-    y += 2;
-    doc.setFillColor(232, 240, 251); doc.setDrawColor(183, 204, 235);
-    const info = [...(D.f.nome ? [["Nome", D.f.nome]] : []), ...(D.f.doc ? [[tipoDoc(D.f.doc), fmtDoc(D.f.doc)]] : []), ["Tipos de ato", D.tipos], ["Período", D.periodo], ["Atos encontrados", String(D.linhas.length)], ["Gerado em", gerado]];
-    const hBox = info.length * 6 + 6; doc.roundedRect(M, y, L, hBox, 2, 2, "FD");
-    let yy = y + 7;
-    for(const [k, v] of info){ doc.setFont("Roboto", "bold"); doc.setFontSize(9.5); doc.setTextColor(...CINZA); doc.text(k, M + 5, yy);
-      doc.setFont("Roboto", "normal"); doc.setTextColor(...TX); doc.text(doc.splitTextToSize(v, L - 50)[0], M + 42, yy); yy += 6; }
-    y += hBox + 5;
+    const P = await novoPdf(), {doc, W, M, L, AZUL, CINZA, TX, texto, precisa} = P;
+    P.abertura("Extrato de publicações no DOE", [...(D.f.nome ? [["Nome", D.f.nome]] : []), ...(D.f.doc ? [[tipoDoc(D.f.doc), fmtDoc(D.f.doc)]] : []), ["Tipos de ato", D.tipos], ["Período", D.periodo], ["Atos encontrados", String(D.linhas.length)], ["Gerado em", P.gerado]]);
     texto("Atos do Diário Oficial que contêm " + (D.f.nome && D.f.doc ? "o nome e o documento informados" : D.f.nome ? "o nome informado" : "o documento informado") + ". " +
       "Todas as informações são públicas: foram publicadas no Diário Oficial do Estado de Roraima, editado pela Imprensa Oficial do Estado, e aparecem aqui como constam na publicação. " +
       "O resultado depende do acervo indexado: grafias diferentes do nome ou textos lidos por imagem (OCR) podem ficar de fora. Confira sempre a publicação oficial.", 8.5, "italic", CINZA);
-    y += 3;
+    P.y += 3;
     D.linhas.forEach((r, i) => {
       precisa(26);
-      doc.setDrawColor(224, 227, 231); doc.line(M, y, W - M, y); y += 3;
+      doc.setDrawColor(224, 227, 231); doc.line(M, P.y, W - M, P.y); P.y += 3;
       texto(`${i + 1}. ${r.cabecalho || r.tipo}`, 10.5, "bold", AZUL);
       if(r.ementa) texto(r.ementa, 9.5, "normal", TX);
       const org = (r.orgao || "").split("|").filter(Boolean).join(", ");
       texto(`${r.tipo}${r.rotina ? " · " + r.rotina : ""}${org ? " · " + org : ""} — ${r.edicao ? "DOE nº " + r.edicao + ", de " : "DOE de "}${dataBR(r.data)}, pág. ${r.pagina}${r.ocr ? " (texto lido por imagem)" : ""}`, 8.8, "normal", CINZA);
       if(r.url_original){
         precisa(5); doc.setFont("Roboto", "normal"); doc.setFontSize(8.8); doc.setTextColor(...AZUL);
-        doc.textWithLink("Abrir no Diário Oficial", M, y + 3.4, {url: `${r.url_original}#page=${r.pagina}`}); y += 5;
+        doc.textWithLink("Abrir no Diário Oficial", M, P.y + 3.4, {url: `${r.url_original}#page=${r.pagina}`}); P.y += 5;
       }
-      if(r.trecho) { y += 1; texto(r.trecho, 8.6, "italic", [60, 64, 67], L - 6, M + 3); }
-      y += 3;
+      if(r.trecho) { P.y += 1; texto(r.trecho, 8.6, "italic", [60, 64, 67], L - 6, M + 3); }
+      P.y += 3;
     });
-    const tot = doc.getNumberOfPages();
-    for(let p = 1; p <= tot; p++){
-      doc.setPage(p); doc.setFont("Roboto", "normal"); doc.setFontSize(7.8); doc.setTextColor(...CINZA);
-      doc.text(`Extrato de publicações · ${D.f.rotulo} · gerado em ${gerado} · ${location.host || "Consulte o DOE"}`, M, 290);
-      doc.text(`${p}/${tot}`, W - M, 290, {align: "right"});
-    }
+    P.rodape(`Extrato de publicações · ${D.f.rotulo}`);
     const nomeArq = "Extrato_DOE_" + semAcento(D.f.nome || D.f.doc).replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") + ".pdf";
     doc.save(nomeArq);
   }catch(e){ console.error(e); dErro("Não foi possível gerar o PDF agora. Tente de novo."); }
@@ -1267,6 +1289,27 @@ const REVERSO = {"Altera":"Alterado(a) por","Revoga":"Revogado(a) por","Regulame
   "Complementa":"Complementado(a) por","Torna sem efeito":"Tornado(a) sem efeito por","Convalida":"Convalidado(a) por",
   "Ratifica":"Ratificado(a) por","Cita":"Citado(a) por"};
 const eDb = async () => (await banco("ementario")).db;
+let eResumo = null;  // ementario.json: tipos, anos, quantas normas há em cada ano e os números que faltam
+const lerResumo = () => eResumo ||= fetch("ementario.json", {cache: "no-store"}).then(r => r.json()).catch(e => { eResumo = null; throw e; });
+
+// Endereço fixo de cada norma: #norma-lei-2455-2026. O número interno (id) muda quando entra no ementário uma norma mais
+// antiga, então um link guardado com ele abriria outra norma. Os links antigos (#norma-23668) continuam aceitos.
+const E_FAMILIA = {"Lei ordinária": "lei", "Lei complementar": "lei-complementar", "Portaria normativa": "portaria", "Resolução": "resolucao",
+  "Instrução normativa": "instrucao-normativa", "Deliberação": "deliberacao"};
+function eChave(r){  // vazia quando falta número ou data: sem os dois, o endereço poderia servir a duas normas
+  const num = semAcento(String(r.numero || "")).replace(/[^0-9a-z/]/g, "").replace(/^0+/, "");
+  const familia = r.tipo.startsWith("Decreto") ? "decreto" : E_FAMILIA[r.tipo];
+  return familia && r.data_ato && parseInt(num, 10) === r.numero_base ? `${familia}-${num}-${r.data_ato.slice(0, 4)}` : "";
+}
+async function eNormaDoLink(){
+  const alvo = decodeURIComponent(location.hash.replace(/^#norma-/, "")), num = (alvo.match(/-(\d+)/) || [])[1];
+  if(/^\d+$/.test(alvo)) return {id: +alvo};
+  if(!num) return null;
+  const linhas = await (await eDb()).query("SELECT id, tipo, ano, numero, numero_base, data_ato, veiculo FROM normas WHERE numero_base = ?", [+num]);
+  return linhas.find(r => eChave(r) === alvo) || {numero_base: +num};
+}
+// "DOE nº 5315, de 29/12/2026, pág. 111" ou "Diário da ALE nº 4408, de 13/05/2025, pág. 6"
+const ePublicacao = r => (r.veiculo || "DOE") + (r.edicao ? ` nº ${r.edicao}` : "") + (r.data_pub ? `${r.edicao ? "," : ""} de ${dataBR(r.data_pub)}` : "") + (r.pagina ? `, pág. ${r.pagina}` : "");
 const TIPO_CREDITO = "Decreto orçamentário (créditos)";
 let E_CREDITOS = false;  // aba "Créditos orçamentários" aberta
 
@@ -1346,6 +1389,9 @@ function eRepub(r, curto){
   const links = lista.map(x => `<a href="${esc(x.url)}#page=${x.pagina}" target="_blank" rel="noopener">DOE nº ${esc(x.edicao || "—")}, de ${dataBR(x.data)}, pág. ${x.pagina}</a>`).join("; ");
   return curto ? `<br><b>Republicação:</b> ${links}` : `<div class="repub"><b>Também publicada em:</b> ${links}</div>`;
 }
+const eDeQuem = r => `${r.tipo.startsWith("Lei") ? "lei" : "decreto"} ${r.esfera}`;  // "lei municipal", publicada no Diário do Estado
+// O banco guarda o começo dos textos muito longos (leis orçamentárias, anexos): até 60 mil caracteres, ou 6 mil nos decretos de crédito
+const eCortado = r => (r.texto || "").length >= (r.tipo === TIPO_CREDITO ? 5700 : 57500);
 function eOrgaos(o){ return (o || "").split("|").filter(Boolean).join(", "); }
 
 function eDesenhar(r, vai, vem){
@@ -1377,7 +1423,8 @@ function eDesenhar(r, vai, vem){
         ${r.situacao === "fora_do_doe" ? "" : `<a href="${esc(r.url_original)}" target="_blank" rel="noopener">${prova}</a> · `}
         ${r.url_copia ? `<a href="${esc(r.url_copia)}" target="_blank" rel="noopener">Ficha no SAPL da Assembleia</a>` : ""}` : `
         <b>Órgão:</b> ${esc(eOrgaos(r.orgao) || "—")} · <b>Tipo:</b> ${esc(r.tipo)}<br>
-        <b>Publicação:</b> <a href="${esc(r.url_original)}#page=${r.pagina}" target="_blank" rel="noopener">${pub}</a>
+        <b>Publicação:</b> <a href="${esc(r.url_original)}#page=${r.pagina}" target="_blank" rel="noopener">${pub}</a>${r.esfera ? `
+        · <span class="fora-doe">${eDeQuem(r)}</span>` : ""}
         · <button type="button" data-norma="${r.id}" style="color:var(--azul);background:none;border:0;padding:0;font:inherit;cursor:pointer">Texto integral</button>
         ${r.url_copia ? ` · <a href="${esc(r.url_copia)}" target="_blank" rel="noopener">Cópia de segurança</a>` : ""}
         ${eRepub(r, true)}`}
@@ -1452,6 +1499,7 @@ async function eAbrirNorma(id){
       <a class="btn claro" href="${esc(r.url_original)}#page=${r.pagina}" target="_blank" rel="noopener">Abrir no diário (pág. ${r.pagina})</a>
       <button type="button" class="btn claro" id="p-fechar">Fechar</button>
     </div>
+    ${eCortado(r) ? `<p class="cortado"><b>Texto longo:</b> o site guarda só o começo de atos deste tamanho, e o texto abaixo pode estar incompleto. Leia a íntegra <a href="${esc(r.url_original)}#page=${r.pagina}" target="_blank" rel="noopener">no diário, a partir da pág. ${r.pagina}</a>.</p>` : ""}
     <div class="lei">${eFormatarNorma(r)}</div>
     <p class="nota">Texto extraído automaticamente da publicação; para fins legais, confira o diário original.</p>
   </div>`;
@@ -1463,7 +1511,7 @@ async function eAbrirNorma(id){
     try{ await navigator.clipboard.writeText(eTextoCopia(r)); e.target.textContent = "Copiado!"; }
     catch{ e.target.textContent = "Não foi possível copiar"; }
   };
-  history.replaceState(null, "", "#norma-" + r.id);
+  history.replaceState(null, "", "#norma-" + (eChave(r) || r.id));
 }
 function fecharPainel(){
   const p = $("#painel"); if(p){ p.remove(); if(location.hash.startsWith("#norma-")) history.replaceState(null, "", E_CREDITOS ? "#creditos" : "#ementario"); }
@@ -1494,7 +1542,7 @@ async function eCsv(){
 
 async function iniciarEmentario(){
   if(EM) return;
-  try{ EM = await fetch("ementario.json", {cache: "no-store"}).then(r => r.json()); }
+  try{ EM = await lerResumo(); }
   catch{ $("#e-total").textContent = "O ementário ainda está sendo montado. Volte mais tarde."; return; }
   $("#e-tipo").insertAdjacentHTML("beforeend", EM.tipos.filter(t => t !== TIPO_CREDITO).map(t => `<option>${esc(t)}</option>`).join(""));
   $("#e-ano").insertAdjacentHTML("beforeend", EM.anos.map(a => `<option>${a}</option>`).join(""));
@@ -1504,6 +1552,139 @@ async function iniciarEmentario(){
   // filtros vindos do link (as listas já estão preenchidas neste ponto)
   const u = new URLSearchParams(location.search);
   for(const k of CAMPOS_E) if(u.get(k) && $("#" + k)) $("#" + k).value = u.get(k);
+}
+
+// ======================= NORMAS DO ANO EM PDF (aba Download) =======================
+// Uma linha por tipo, como a do ano completo. O arquivo é montado no navegador, no padrão do Extrato, com o que está no ementário.
+const NORMAS_ANO = [
+  {tipo: "Lei ordinária", nome: "Leis ordinárias", baixar: "Baixar as leis ordinárias do ano em PDF", resumo: "Número, data e ementa, com botões para ler o texto e abrir a publicação original",
+   uma: "lei", varias: "leis", nenhuma: "nenhuma", arquivo: "Leis_ordinarias"},
+  {tipo: "Lei complementar", nome: "Leis complementares", baixar: "Baixar as leis complementares do ano em PDF", resumo: "Número, data e ementa, com botões para ler o texto e abrir a publicação original",
+   uma: "lei", varias: "leis", nenhuma: "nenhuma", arquivo: "Leis_complementares"},
+  {tipo: "Decreto regulamentar / normativo", nome: "Decretos normativos", baixar: "Baixar os decretos normativos do ano em PDF", resumo: "Decretos que regulamentam leis ou criam regras gerais, com os mesmos botões",
+   uma: "decreto", varias: "decretos", nenhuma: "nenhum", arquivo: "Decretos_normativos"}];
+const SAPL = "https://sapl.al.rr.leg.br/norma/";
+const SITE = $('link[rel="canonical"]').href;  // os links dos arquivos baixados levam sempre ao endereço oficial do site
+let nIniciado = false;
+async function iniciarNormasAno(){
+  if(nIniciado) return; nIniciado = true;
+  let em;
+  try{ em = await lerResumo(); if(!em.por_ano) throw new Error("ementario.json sem a contagem por ano"); }
+  catch(e){ console.error(e); nIniciado = false; return; }  // sem a lista de normas, a aba fica só com o ano completo
+  $("#normasAno").replaceChildren();
+  for(const t of NORMAS_ANO){
+    const quantas = em.por_ano[t.tipo], sec = document.createElement("section");
+    if(!quantas) continue;
+    const faltam = (em.faltam || {})[t.tipo] || {}, anos = Object.keys(quantas).map(Number);
+    sec.className = "baixar"; sec.setAttribute("aria-label", t.baixar);
+    sec.innerHTML = `<div class="tit"><span>${t.baixar}<small>${t.resumo}</small></span></div><select aria-label="Ano"></select><div class="vols"></div>`;
+    sec.querySelector(".tit").prepend($("#baixar svg").cloneNode(true));
+    const sel = sec.querySelector("select"), box = sec.querySelector(".vols");
+    for(let a = Math.max(...anos); a >= Math.min(...anos); a--) sel.insertAdjacentHTML("beforeend", `<option value="${a}">${a}${quantas[a] ? "" : ` (${t.nenhuma})`}</option>`);
+    const desenhar = () => {
+      const ano = +sel.value, n = quantas[ano] || 0, f = faltam[ano] || [];
+      if(!n){ box.innerHTML = `<span class="aviso">${t.nenhuma === "nenhuma" ? "Nenhuma lei localizada" : "Nenhum decreto localizado"} nos diários deste ano.${f.length ? ` Consulte o <a href="${SAPL}pesquisar" target="_blank" rel="noopener">SAPL da Assembleia</a>.` : ""}</span>`; return; }
+      box.innerHTML = `<button type="button" class="btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg><span>Baixar ${ano} · ${n} ${n === 1 ? t.uma : t.varias}</span></button>`;
+      const bt = box.querySelector("button"), rotulo = bt.querySelector("span"), texto = rotulo.textContent;
+      bt.addEventListener("click", async () => {
+        bt.disabled = true; rotulo.textContent = "Gerando…"; box.querySelector(".aviso")?.remove();
+        try{ await nGerarPdf(t, ano, f); }
+        catch(e){ console.error(e); box.insertAdjacentHTML("beforeend", `<span class="aviso" role="alert">Não foi possível gerar o PDF agora. Tente de novo.</span>`); }
+        bt.disabled = false; rotulo.textContent = texto;
+      });
+    };
+    sel.addEventListener("change", desenhar); desenhar();
+    $("#normasAno").append(sec);
+  }
+  $("#normasAno-nota").hidden = false;
+}
+// Botões de cada norma no PDF: ler o texto e abrir a publicação (DOE, Diário da ALE) ou a fonte (SAPL)
+function nLinks(r){
+  const pag = r.pagina ? `, pág. ${r.pagina}` : "", ficha = r.url_copia ? [["Ver a ficha no SAPL", r.url_copia]] : [];
+  if(r.situacao === "fora_do_doe") return [[`Abrir no ${r.veiculo}${pag}`, r.url_original], ...ficha];
+  if(r.veiculo) return r.url_original === r.url_copia ? ficha : [["Ler o texto no SAPL", r.url_original], ...ficha];
+  const chave = eChave(r);
+  return [["Ler o texto no site", chave ? `${SITE}#norma-${chave}` : `${SITE}?${new URLSearchParams({"e-tipo": r.tipo, "e-numero": r.numero_base, "e-ano": r.ano})}#ementario`],
+          [`Abrir no Diário Oficial${pag}`, `${r.url_original}#page=${r.pagina}`]];
+}
+async function nGerarPdf(t, ano, faltam){
+  const [P, linhas] = await Promise.all([novoPdf({compress: true}), eDb().then(db => db.query("SELECT * FROM normas WHERE ano = ? AND tipo = ? ORDER BY id", [ano, t.tipo]))]);
+  const {doc, W, M, L, AZUL, CINZA, TX, texto, precisa} = P, leis = t.uma === "lei", mil = n => n.toLocaleString("pt-BR");
+  const doEstado = linhas.filter(r => !r.esfera), outras = linhas.filter(r => r.esfera);
+  if(leis) doEstado.sort((a, b) => a.numero_base - b.numero_base || a.id - b.id);  // decretos: ordem de data, que é a da numeração
+  const titulo = `${t.nome} de ${ano}`, total = n => `${n} ${n === 1 ? t.uma : t.varias}`;
+  doc.setProperties({title: `${titulo} · Consulte o DOE`, subject: `${t.nome} do Estado de Roraima, com ementa e links`, author: "Consulte o DOE", creator: SITE});
+  doc.setLanguage("pt-BR");
+
+  const info = [["Neste arquivo", total(linhas.length) + (outras.length ? `: ${doEstado.length} do Estado e ${outras.length} de ${outras.some(r => r.esfera === "federal") ? "outros entes" : outras.length === 1 ? "município" : "municípios"} (no fim)` : "")]];
+  if(leis && doEstado.length){
+    const [a, b] = [doEstado[0], doEstado[doEstado.length - 1]];
+    info.push(["Numeração", (a === b ? `nº ${a.numero}` : `nº ${a.numero} a nº ${b.numero}`) + (faltam.length ? "" : ", sem falhas na sequência")]);
+  }
+  if(leis && faltam.length) info.push(["Não localizadas", `${faltam.length} ${faltam.length === 1 ? "número" : "números"} da sequência (lista no fim)`]);
+  const naAle = doEstado.filter(r => r.situacao === "fora_do_doe").length;
+  if(naAle) info.push(["Publicação", `${doEstado.length - naAle} no Diário Oficial do Estado e ${naAle} no Diário da Assembleia`]);
+  if(ANOS[0]?.fim) info.push(["Atualizado até", `${ANOS[0].ultima_edicao ? "DOE nº " + ANOS[0].ultima_edicao + ", de " : "DOE de "}${dataBR(ANOS[0].fim)}`]);
+  P.abertura(titulo, [...info, ["Gerado em", P.gerado]]);
+  texto(`Cada ${t.uma} tem botões: um para ler o texto e outro para abrir a publicação original. ` +
+    (leis ? "" : "A seleção é automática, pela ementa, e não inclui decretos tributários, de calamidade, de imóveis, de ponto facultativo nem de créditos orçamentários, que têm tipo próprio no site. ") +
+    `Este arquivo não informa se ${leis ? "a lei" : "o decreto"} continua em vigor. A ementa é lida automaticamente do diário e pode ter erros: para fins legais, confira a publicação original.`, 9.5, "normal", CINZA);
+  P.y += 3;
+
+  const X = M + 1, LT = L - 12;  // coluna de texto um pouco mais estreita, para cansar menos a vista
+  const botoes = lista => {
+    let x = X;
+    doc.setFont("Roboto", "bold"); doc.setFontSize(9.5); doc.setTextColor(...AZUL); doc.setDrawColor(...AZUL);
+    for(const [rotulo, url] of lista){
+      const w = doc.getTextWidth(rotulo) + 8;
+      doc.roundedRect(x, P.y, w, 7.4, 1.2, 1.2, "S"); doc.text(rotulo, x + 4, P.y + 5); doc.link(x, P.y, w, 7.4, {url});
+      x += w + 4;
+    }
+    P.y += 7.4;
+  };
+  const norma = r => {
+    const nome = r.titulo, ementa = r.ementa || "Ementa não localizada. Veja o texto da publicação.";
+    const notas = [`Publicação: ${ePublicacao(r)}${r.esfera ? ` · ${eDeQuem(r)}` : ""}${r.situacao === "anterior_ao_acervo" ? " (anterior ao acervo do site, que começa em 1998)" : ""}`];
+    if(r.observacao) notas.push(`Observação: ${r.observacao}`);
+    let repub = []; try{ repub = JSON.parse(r.republicacoes || "[]"); }catch{}
+    const alt = 4 + P.altura(nome, 12.5, "bold", LT) + 1 + P.altura(ementa, 11, "normal", LT) + 1.5 + notas.reduce((s, n) => s + P.altura(n, 9.5, "normal", LT), 0) + repub.length * 5 + 2 + 7.4 + 5;
+    precisa(Math.min(alt, 250));  // a norma inteira na mesma página
+    doc.outline.add(null, nome, {pageNumber: doc.getNumberOfPages()});
+    doc.setDrawColor(224, 227, 231); doc.line(M, P.y, W - M, P.y); P.y += 4;
+    texto(nome, 12.5, "bold", AZUL, LT, X); P.y += 1;
+    texto(ementa, 11, "normal", TX, LT, X); P.y += 1.5;
+    for(const n of notas) texto(n, 9.5, "normal", CINZA, LT, X);
+    for(const x of repub){
+      doc.setFont("Roboto", "normal"); doc.setFontSize(9.5); doc.setTextColor(...AZUL);
+      doc.textWithLink(`Publicada de novo: ${ePublicacao({edicao: x.edicao, data_pub: x.data, pagina: x.pagina})}`, X, P.y + 3.8, {url: `${x.url}#page=${x.pagina}`}); P.y += 5;
+    }
+    P.y += 2; botoes(nLinks(r)); P.y += 5;
+  };
+  const secao = (nome, explica) => {
+    precisa(80); P.y += 4;  // o título da seção não fica sozinho no fim da página
+    doc.outline.add(null, nome, {pageNumber: doc.getNumberOfPages()});
+    texto(nome, 15, "bold", AZUL); P.y += 1; texto(explica, 10, "normal", CINZA); P.y += 3;
+  };
+  doEstado.forEach(norma);
+  if(outras.length){
+    secao(`${leis ? "Leis" : "Decretos"} de outros entes publicad${leis ? "a" : "o"}s no Diário Oficial do Estado`, `Alguns municípios publicam seus atos no Diário do Estado. A numeração é a de cada município${outras.some(r => r.esfera === "federal") ? " (ou da União)" : ""}, não a do Estado.`);
+    outras.forEach(norma);
+  }
+  if(leis && faltam.length){
+    secao(`Números de ${ano} ainda não localizados`, "A numeração das leis é contínua, e estes números não foram encontrados nos diários do acervo. Clique em um número azul para abrir a ficha da lei no SAPL, o sistema de leis da Assembleia Legislativa." +
+      (faltam.some(([, ficha]) => !ficha) ? " Os números em cinza também não têm ficha na cópia do SAPL usada pelo site e podem nem ter sido usados." : ""));
+    let x = X;
+    doc.setFont("Roboto", "normal"); doc.setFontSize(11);
+    for(const [n, ficha] of faltam){
+      const s = mil(n), w = doc.getTextWidth(s);
+      if(x + w > W - M){ x = X; P.y += 7; precisa(7); doc.setFont("Roboto", "normal"); doc.setFontSize(11); }
+      doc.setTextColor(...(ficha ? AZUL : CINZA)); doc.text(s, x, P.y + 4.6);
+      if(ficha) doc.link(x - 1.5, P.y, w + 3, 6.6, {url: SAPL + ficha});
+      x += w + 7;
+    }
+  }
+  P.rodape(titulo);
+  doc.save(`${t.arquivo}_RR_${ano}.pdf`);
 }
 
 function mostrarAba(){
@@ -1522,12 +1703,16 @@ function mostrarAba(){
   document.querySelector(".abas").classList.toggle("em-ementario", em);
   document.querySelector(".abas").classList.toggle("em-download", aba === "download");
   if(aba === "extrato") iniciarExtrato();
+  if(aba === "download") iniciarNormasAno();
   if(em){
     const primeira = !EM;
     if(trocou){ $("#e-form").reset(); }
-    iniciarEmentario().then(() => {
-      if(primeira || trocou) ePesquisar();
-      eGuardarUrl(); const m = location.hash.match(/^#norma-(\d+)/); if(m) eAbrirNorma(m[1]);
+    iniciarEmentario().then(async () => {
+      const r = location.hash.startsWith("#norma-") ? await eNormaDoLink().catch(() => null) : null;
+      const naLista = r && (r.veiculo || !r.id);  // publicada fora do DOE (não tem texto aqui) ou não encontrada: mostra na lista
+      if(naLista){ $("#e-form").reset(); $("#e-numero").value = r.numero_base; if(r.id){ $("#e-tipo").value = r.tipo; $("#e-ano").value = r.ano; } history.replaceState(null, "", "#ementario"); }
+      if(primeira || trocou || naLista) ePesquisar();
+      eGuardarUrl(); if(r && !naLista) eAbrirNorma(r.id);
     });
   }
 }

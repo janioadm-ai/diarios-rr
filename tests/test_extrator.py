@@ -9,6 +9,7 @@ import unittest
 
 import regressao
 from atos import _data_ato, _numero
+import atos
 import ementario
 
 
@@ -90,6 +91,29 @@ class CasosPontuais(unittest.TestCase):
         self.assertEqual(ementario._ano_ref(m.group("data")), 2019)
         m = ementario.RX_REF.search("Regulamenta a Lei Complementar nº 100/2005")
         self.assertEqual(ementario._familia_ref(m.group("esp")), "lc")
+
+
+class AtosSobreMilitares(unittest.TestCase):
+    """Reserva, reforma, promoção e convocação de militar determinado são atos de pessoal, mesmo começando com "Dispõe sobre"."""
+
+    def tipo(self, ementa):
+        return atos.classificar("DECRETO", "DECRETO Nº 1.000-E DE 2 DE MAIO DE 2020", ementa, ementa + " Art. 1º ... Art. 2º ... Art. 3º ...", True)[0]
+
+    def test_ato_de_pessoal(self):
+        for e in ("Dispõe sobre a transferência, a pedido, de Praça integrante da carreira policial militar para a Reserva Remunerada",
+                  "Dispõe sobre a convocação de Oficial Superior, da Reserva Remunerada para o Serviço Ativo da Polícia Militar",
+                  "Dispõe sobre a Promoção ao posto de 1º Tenente do Quadro Complementar de Oficiais da Polícia Militar",
+                  "Convoca e inclui concursado no quadro do serviço ativo do Corpo de Bombeiros Militar de Roraima",
+                  "Licencia soldado de 2ª classe do serviço ativo do Corpo de Bombeiros Militar de Roraima"):
+            self.assertEqual(self.tipo(e), "Decreto de pessoal", e)
+
+    def test_regra_geral_continua_normativa(self):
+        for e in ("Dispõe sobre a redução das condições de interstício e de serviço arregimentado, para as promoções de oficiais e praças do Corpo de Bombeiros Militar de Roraima",
+                  "Aprova o Regulamento de Uniformes e Insígnias da Polícia Militar do Estado de Roraima",
+                  "Dispõe sobre o pagamento de diárias aos militares estaduais de Roraima e dá outras providências",
+                  "Regulamenta a promoção de oficiais e praças da Polícia Militar do Estado de Roraima",
+                  "Dispõe sobre a realização do Censo Cadastral dos segurados, aposentados e militares da reserva remunerada"):
+            self.assertEqual(self.tipo(e), "Decreto regulamentar / normativo", e)
 
 
 if __name__ == "__main__":
