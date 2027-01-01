@@ -921,7 +921,7 @@ RX_CORPO_TORTO = R(r"^.{0,40}?\b(?:(?:O|A|SR|SRA)\.? (?:EXCELENTISSIM[OA] )?(?:S
 RX_NAO_CAB_TORTO = R(r"\b(?:QUE|PUBLICAD[OA]S?|REFERENTE|CONFORME|CITAD[OA]S?|ALTERA\w*|REVOGA\w*|D\.?O\.?E|DIARIO|CONSIDERANDO|ANEXO|DEST[AE]|PRESENTE|"
                      r"ENTRA\w*|LEGISLATIVO|SUPRA|ACIMA|ABAIXO|NESTA|MUNICIPAL|PRESIDENCIAL|FEDERAL|CONTRARIO|HOMOLOGA\w*)\b")
 RX_PISTA_TORTA = R(r"\bN\b|\bN[O0]\b|GAB|SEA[DO]|\d{2,4}|\bDE\b|^\W*$")
-RX_NUM_TORTO = re.compile(r"^\W{0,3}(?:D[EO]S?\s+)?(?:[NM]\W{0,4}(?:[º°oOe0]\W{0,3})?)?\s*(?P<num>\d{1,2}[.,]\d{3}|\d{2,4})(?![\d%*])(?P<suf>\s?[-–—.]?\s?[EP](?![A-Za-zÀ-ú]))?"
+RX_NUM_TORTO = re.compile(r"^\W{0,3}(?:D[EO]S?\s+)?(?:[NM]\W{0,4}(?:[º°oOe0]\W{0,3})?)?\s*(?P<num>\d{1,2}[.,]\d{3}|\d{2,4}|\d(?=\s?[/–-]))(?![\d%*])(?P<suf>\s?[-–—.]?\s?[EP](?![A-Za-zÀ-ú]))?"
                           r"(?P<ano>\s?/\s?(?:19|20)?\d\d(?!\d))?(?P<siglas>(?:\s?[-–/ ]\s?[A-Z]{2,12}){0,4})")
 
 

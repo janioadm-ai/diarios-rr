@@ -36,6 +36,16 @@ class Republicacao(unittest.TestCase):
                           "outras providências.") for v in ("R$ 942.981,00 (novecentos e quarenta e dois mil reais)", "R$ 50.000,00 (cinquenta mil reais)")]
         self.assertEqual(len(ementario.deduplicar(creditos)), 2)
 
+    def test_endereco_de_numero_repetido_leva_a_data(self):
+        linhas = [norma("Lei complementar", "265", "2018-01-22", "Altera a Lei nº 091, de 10 de novembro de 2005, e dá outras providências."),
+                  norma("Lei complementar", "265", "2018-02-07", "Cria a Subcoordenadoria Estadual de Proteção e Defesa Civil."),
+                  norma("Lei complementar", "266", "2018-02-08", "Dispõe sobre o subsídio dos Defensores Públicos.")]
+        with tempfile.TemporaryDirectory() as tmp:
+            ementario.gravar(linhas, Path(tmp) / "e.sqlite")
+            con = sqlite3.connect(Path(tmp) / "e.sqlite")
+            self.assertEqual(con.execute("SELECT numero, homonima FROM normas ORDER BY id").fetchall(), [("265", 1), ("265", 1), ("266", None)])
+            con.close()
+
     def test_parte_vetada_e_a_mesma_lei(self):
         plano = "Dispõe sobre o Plano de Cargos, Carreiras e Salários dos Servidores Públicos do Instituto de Terras"
         linhas = [norma("Lei ordinária", "556", "2006-07-25", plano),

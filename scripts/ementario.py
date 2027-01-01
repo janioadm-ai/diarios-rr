@@ -41,7 +41,8 @@ CREATE TABLE normas (
     veiculo TEXT,                -- só nos externos (config/publicacoes_externas.csv): onde a ficha diz que saiu; NULL = lida no DOE
     observacao TEXT,             -- ex.: "Promulgada pelo Presidente da ALE após veto rejeitado"
     situacao TEXT,               -- só externos: fora_do_doe | no_doe | anterior_ao_acervo | publicacao_nao_informada
-    esfera TEXT                  -- NULL = ato do Estado; "municipal" ou "federal" = ato de outro ente publicado no DOE
+    esfera TEXT,                 -- NULL = ato do Estado; "municipal" ou "federal" = ato de outro ente publicado no DOE
+    homonima INTEGER             -- 1 = há outra norma com o mesmo número e ano: o endereço fixo dela leva também o dia e o mês
 );
 CREATE INDEX ix_n_tipo ON normas(tipo, id);
 CREATE INDEX ix_n_numero ON normas(numero_base);
@@ -301,6 +302,12 @@ def _chave_ato(l):
     return fam, num, (l["data_ato"] or l["data_pub"])[:4], l.get("esfera")
 
 
+def _endereco(l):
+    """O que o endereço fixo da norma traz (site/index.html, eChave): "lei-complementar-265-2018"."""
+    k = _chave_ato(l)
+    return k[:3] if k and l["data_ato"] else None
+
+
 # frases que se repetem em ementas de normas diferentes: não provam que são a mesma
 PALAVRAS_COMUNS = set("""ALTERA ALTERAR ACRESCE ACRESCENTA DISPOSITIVO DISPOSITIVOS DISPOE SOBRE OUTRAS PROVIDENCIAS ESTADO ESTADUAL RORAIMA
     COMPLEMENTAR DECRETO RESOLUCAO ARTIGO ABRE ABRIR ORCAMENTO VIGENTE CREDITO SUPLEMENTAR REAIS MILHAO MILHOES PARA PELO PELA COMO
@@ -350,13 +357,16 @@ def gravar(linhas, destino, catalogo=()):
     out = sqlite3.connect(destino)
     out.executescript(ESQUEMA)
     indice = {}  # (família, número, ano) -> id ; (família, número) -> [ids]
+    enderecos = Counter(map(_endereco, linhas))
+    enderecos[None] = 0
     for i, l in enumerate(linhas, 1):
         l["id"] = i
-        out.execute("INSERT INTO normas VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        out.execute("INSERT INTO normas VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (i, l["ano"], l["tipo"], l["titulo"], l["numero"], l["numero_base"], l["data_ato"],
                      l["data_pub"], l["ementa"], l["orgao"], l["edicao"], l["pagina"], l["url_original"],
                      l["url_copia"], json.dumps(l["repub"], ensure_ascii=False) if l.get("repub") else None,
-                     l.get("veiculo"), l.get("observacao"), l.get("situacao"), l.get("esfera")))
+                     l.get("veiculo"), l.get("observacao"), l.get("situacao"), l.get("esfera"),
+                     1 if enderecos[_endereco(l)] > 1 else None))
         out.execute("INSERT INTO textos VALUES (?,?)", (i, l["texto"]))
         fam = FAMILIA.get(NOME_TIPO.get(l["tipo"], ""))
         if fam and l["numero_base"] is not None and not l.get("esfera"):  # "Lei nº 255" é a do Estado, não a de um município

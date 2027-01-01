@@ -1299,14 +1299,14 @@ const E_FAMILIA = {"Lei ordinária": "lei", "Lei complementar": "lei-complementa
 function eChave(r){  // vazia quando falta número ou data: sem os dois, o endereço poderia servir a duas normas
   const num = semAcento(String(r.numero || "")).replace(/[^0-9a-z/]/g, "").replace(/^0+/, "");
   const familia = r.tipo.startsWith("Decreto") ? "decreto" : E_FAMILIA[r.tipo];
-  return familia && r.data_ato && parseInt(num, 10) === r.numero_base ? `${familia}-${num}-${r.data_ato.slice(0, 4)}` : "";
+  return familia && r.data_ato && parseInt(num, 10) === r.numero_base ? `${familia}-${num}-${r.data_ato.slice(0, r.homonima ? 10 : 4)}` : "";  // homônima: lei-complementar-265-2018-02-07
 }
 async function eNormaDoLink(){
   const alvo = decodeURIComponent(location.hash.replace(/^#norma-/, "")), num = (alvo.match(/-(\d+)/) || [])[1];
   if(/^\d+$/.test(alvo)) return {id: +alvo};
   if(!num) return null;
-  const linhas = await (await eDb()).query("SELECT id, tipo, ano, numero, numero_base, data_ato, veiculo FROM normas WHERE numero_base = ?", [+num]);
-  return linhas.find(r => eChave(r) === alvo) || {numero_base: +num};
+  const linhas = await (await eDb()).query("SELECT id, tipo, ano, numero, numero_base, data_ato, veiculo, homonima FROM normas WHERE numero_base = ?", [+num]);
+  return linhas.find(r => eChave(r) === alvo) || linhas.find(r => eChave({...r, homonima: 0}) === alvo) || {numero_base: +num};
 }
 // Leis que a leitura dos diários não trouxe (r.situacao): em outro veículo, em página antiga do DOE, anteriores a 1998 ou só na ficha da Assembleia
 const SO_NA_FICHA = "publicacao_nao_informada", NAO_LOCALIZADA = "não localizada nos diários do Executivo";
