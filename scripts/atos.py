@@ -920,7 +920,8 @@ def _cabecalhos_tortos(full, cabs, data_edicao):
     for m in RX_CAB_TORTO.finditer(full):
         antes, tipo, resto = m["antes"], m["tipo"], m["resto"]
         letras = re.sub(r"[^A-Za-zÀ-ú]", "", antes)
-        if m.start() in ja or not letras.isupper() and letras or len(letras) > 3 and tipo == "DECRETO" or RX_NAO_SIGLA.search(antes):
+        if (m.start() in ja or letras and not letras.isupper() and len(letras) > 6 or len(letras) > 3 and tipo == "DECRETO"
+                or RX_NAO_SIGLA.search(normalizar(antes))):  # sujeira do papel tem até 6 letras; "da", "pela", "desta" é citação
             continue
         plano, fim = normalizar(resto), m.end()
         if RX_NAO_CAB_TORTO.search(plano) or not RX_PISTA_TORTA.search(plano) or not RX_CORPO_TORTO.search(
