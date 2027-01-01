@@ -295,17 +295,23 @@ def montar(bancos_anuais, destino):
 def _chave_ato(l):
     """Mesmo ato publicado mais de uma vez (republicação): mesma família, mesmo número, mesmo ano e mesmo ente."""
     fam = FAMILIA.get(NOME_TIPO.get(l["tipo"], ""))
-    if not (fam and l["numero"] and l["data_ato"]):
+    if not (fam and l["numero"]):
         return None
     num = re.sub(r"[^0-9A-Z/]", "", _sem_acento(l["numero"]).upper()).lstrip("0")
-    return fam, num, l["data_ato"][:4], l.get("esfera")
+    return fam, num, (l["data_ato"] or l["data_pub"])[:4], l.get("esfera")
 
 
 def _mesma_norma(a, b):
     """Mesmo número no mesmo ano só é republicação se a ementa também for (quase) a mesma: cada conselho tem a sua Resolução
-    nº 1, e o diário às vezes repete por engano o número de um decreto."""
-    x, y = (_sem_acento(l["ementa"] or "").upper()[:200] for l in (a, b))
-    return min(len(x), len(y)) < 25 or SequenceMatcher(None, x, y, autojunk=False).ratio() >= 0.5
+    nº 1, e o diário às vezes repete por engano o número de um decreto. Uma ementa dentro da outra também vale: "Parte vetada
+    (...) da Lei nº 556, que dispõe sobre o Plano de Cargos..."."""
+    x, y = sorted((re.sub(r"\W+", " ", _sem_acento(l["ementa"] or "").upper())[:600] for l in (a, b)), key=len)
+    x = x[:200]
+    datas = bool(a["data_ato"] and b["data_ato"])
+    if len(x) < 25 or not datas and re.match(r"(?:O|A|OS|AS) (?:TRIBUNAL|CONSELHO|COLEGIAD|COMISSAO|PRESIDENT|SECRETARI|DIRETOR|PROCURADOR)", x):
+        return datas  # sem ementa que dê para comparar
+    iguais = sum(m.size for m in SequenceMatcher(None, x, y, autojunk=False).get_matching_blocks() if m.size > 5)
+    return iguais >= (0.5 if datas else 0.8) * len(x)  # sem a data do ato, a ementa tem de ser a mesma
 
 
 def deduplicar(linhas):
@@ -326,8 +332,8 @@ def deduplicar(linhas):
 
 
 def gravar(linhas, destino, catalogo=()):
+    arrumar_ementas(linhas, catalogo)  # antes de juntar as republicações, que são reconhecidas pela ementa
     linhas = deduplicar(linhas)
-    arrumar_ementas(linhas, catalogo)
     linhas.sort(key=lambda x: x["ordem"])
 
     Path(destino).unlink(missing_ok=True)

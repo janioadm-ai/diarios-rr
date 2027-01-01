@@ -354,6 +354,7 @@ RX_NAO_SIGLA = re.compile(r"\b(?:ANEXO|ERRATA|EXTRATO|RESUMO|NOVA|PRESENTE|ORDEM
 RX_SIGLAS_DEPOIS = re.compile(r"^\s?[/\-–. ]\s?(?:(?:INTERNA|NORMATIVA)\s?[/\-– ]\s?)?(?P<s>" + _SIGLA + r"(?:\s?[/\-–]\s?" + _SIGLA + r"){0,4})?"
                               r"\s?[/\-–,]?\s?(?=N\W|N[º°oO0]|\d)")
 RX_N_TORTO = re.compile(r"^\s*[/\-–]?\s*(?:DE\s+)?N\s*[^\w\s]{0,3}\s*(?:[º°o]{1,2}|[OC0€](?=[\s.,]))?[^\w\s]{0,3}\s*(?=\d)", re.I)
+RX_ORDINAL_TORTO = re.compile(r"^\s*N\s?(?:[.,]\s?[-–]?|[-–])\s?(?:\d{1,2}|[a-zA-Z])\s+(?=\d{2,4}\b|\d{1,2}\.\d{3}\b)")
 RX_SEM_N = re.compile(r"^\s+(?=\d{1,2}[. ]?\d{0,3}(?:-[A-Z])?\s+(?:de|DE|De)\s*\d{1,2}\s)")
 RX_NUM_ANTIGO = re.compile(r"^\d[\d.,]*(?:\s?[-–]\s?[A-Z](?![A-Za-z]))?(?:\s?/\s?\d{2,4})?")
 RX_DATA_TORTA = re.compile(r"(?P<d>\d{1,2})\s?[º°o]?\.?\s*(?:d[ec]|D[Ee])?\s*(?P<mes>[A-Za-zÀ-ú=|!]{3,13})\s*\.?\s*(?:d[ec]|D[Eer])?\s*\.?\s*"
@@ -404,6 +405,9 @@ def _data_por_extenso(linha, data_edicao):
 # topo das páginas antigas: "BOA VISTA, 19 DE OUTUBRO DE 2001   Diário Oficial   PÁG. 07"
 RX_TOPO_ANTIGO = re.compile(r"^[^\n]{0,70}(?:\bVISTA\b[^\n]{0,90}\bP?[ÁA]G\b|\bP?[ÁA]G\b[^\n]{0,70}\bVISTA\b)[^\n]{0,40}$", re.I)
 # "Art. 1º" como sai das páginas escaneadas: "Art.lo -", "Artl" -", "Am. 1º -", "Art. io -"
+RX_VIGENCIA = re.compile(r"\b(?:Est[ea]|[OA]\s+presente)\s+(?:Decreto|Portaria|Resolu\w+|Ato)\s+(?:entra|ter[áa])|\bRevog\w+[- ]se\b|"
+                         r"\bPal[áa]cio\s+Sen", re.I)
+RX_FIM_DO_ARTIGO = re.compile(r"\s*(?:\bArt\w{0,4}\W{0,3})?\s*(?:\b\d\s?[º°ªo*\"']?\W{0,6})?$")
 RX_ART1_ANTIGO = re.compile(r"^\W{0,4}A[rmn][tifl]{0,2}\W{0,3}\s?(?:[1lIiTt](?:[º°o0*\"'•a9]{1,2}|\b)|[ÉE]º)\W{0,6}\s*", re.M)
 # decreto antigo sem ementa: "Fica nomeada a servidora..." e "Fica criada a Escola..." dizem o mesmo que "Nomear" e "Cria"
 VERBO_HOJE = {"NOME": "NOMEAR", "NONE": "NOMEAR", "EXONER": "EXONERAR", "DISPENS": "DISPENSAR", "DESIGN": "DESIGNAR", "AGREG": "AGREGAR",
@@ -425,10 +429,11 @@ RX_DECRETO_SEM_N = re.compile(r"^\s*\S{1,3}?\s*(?=\d[\d.]{2,5}\s?[-–—]\s?[EP
 def _num_decreto(t):
     """Número do decreto como sai hoje: "2614 — E", "2635 E", "2004E", "1-869-E" e "2121-6 de" viram "2614-E", "2635-E"..."""
     t = re.sub(r"^(\d)[-,](?=\d{3}\b)", r"\1.", t)
+    t = re.sub(r"^(\d)\s+(?=\d{3}\s*[-–—]*\s*E\b)", r"\1.", t)  # "2 614-E"
     t = re.sub(r"^(\d[\d.]*)\s*[-–—]+\s*[FÉ]?([EPep])(?=de\b|DE\b|\W|$)", lambda m: f"{m[1]}-{m[2].upper()}", t)
     t = re.sub(r"^(\d[\d.]*)\s*([EP])(?=\s*,?\s*(?:de|DE|De)\b)", r"\1-\2", t)
     t = re.sub(r"^(\d[\d.]{2,5})-[6£€](?=\s+(?:de|DE)\b)", r"\1-E", t)
-    m = re.match(r"^(\d[\d.]*)-[BFRS8ghzx6](?=de\b|DE\b|\W|$)", t)
+    m = re.match(r"^(\d[\d.]*)\s?-\s?[BFRS8ghzx6ÉÈÊ€£K](?=de\b|DE\b|\W|$)", t)
     if m and 1800 <= int(m[1].replace(".", "") or 0) < 10000:  # o sufixo -P só existe em números menores
         t = f"{m[1]}-E{t[m.end():]}"
     return re.sub(r"^(\d[\d.]*-[EP])(?=[a-zA-Z])", r"\1 ", t)
@@ -456,10 +461,14 @@ def _arrumar_antigo(texto, data_edicao):
             if s:
                 siglas, depois = "/".join(filter(None, (siglas, s["s"]))), depois[s.end():]
         depois = re.sub(r"\b(de|DE|De)(?=\d)", r"\1 ", depois)  # "de31 de março"
+        depois = re.sub(r"^(\D{0,8})(\d(?: \d){1,3})(?=\s?[-–/]|\s+(?:de|DE|De)\b|$)(\s?/\s?[12] \d \d \d\b)?",
+                        lambda x: x[1] + (x[2] + (x[3] or "")).replace(" ", ""), depois)  # "Nº 0 3 9 / 2 0 0 2"
         depois = re.sub(r"\b(\d{1,2})[!|'’.]{1,2}(?=\s*(?:de|DE)\s+[A-Za-zç]{3,9}\b)", r"\1", depois)  # "31! de março"
         if tipo == "DECRETO":
             depois = re.sub(r"(?<=[\sº°.*'])[Il](?=[.,]?\d{3}\s?[-–—]\s?[EP]\b)", "1", depois, count=1)  # "Nº I845-E"
             depois = re.sub(r"^(\D{0,8})(\d.*)$", lambda x: x[1] + _num_decreto(x[2]), depois)
+        if tipo[:2] == "LE" or RX_ORDINAL_TORTO.match(depois) and not re.match(r"\D*\d{1,2}\s+\d{3}\s?[-–]", depois):
+            depois = RX_ORDINAL_TORTO.sub("Nº ", depois)  # "LEI N.2 377", "LEI N.a 379": o "º" lido como número ou letra
         n = RX_N_TORTO.match(depois) or (RX_SEM_N.match(depois) if tipo[:2] in ("LE", "DE") else None) or (
             RX_DECRETO_SEM_N.match(depois) if tipo == "DECRETO" else None) or (re.match(r"\s*(?=\d)", depois) if siglas else None)
         if not n:
@@ -1019,6 +1028,8 @@ class Extrator:
                     corpo = depois[rv.end():] if rv else depois
                 if antigo:
                     corpo = RX_ART1_ANTIGO.sub("", corpo.lstrip(" \n.:;-–"), count=1)
+                    vigor = RX_VIGENCIA.search(corpo, 15)  # "Art. 2º - Este Decreto entra em vigor..." e a assinatura não são o assunto
+                    corpo = RX_FIM_DO_ARTIGO.sub("", corpo[:vigor.start()]) if vigor else corpo
                 ementa = _limpar(corpo, 300)
             resumo = _verbo_de_hoje(ementa) if antigo else ementa
             # decreto antigo quase nunca tinha ementa: o Art. 1º ("Fica criada a Escola...") vale por ela

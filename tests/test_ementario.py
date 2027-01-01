@@ -26,6 +26,22 @@ class Republicacao(unittest.TestCase):
         self.assertEqual([u["data_pub"] for u in unicas], ["2008-01-15", "2008-02-11"])
         self.assertEqual([r["data"] for r in unicas[1]["repub"]], ["2008-03-01"])
 
+    def test_parte_vetada_e_a_mesma_lei(self):
+        plano = "Dispõe sobre o Plano de Cargos, Carreiras e Salários dos Servidores Públicos do Instituto de Terras"
+        linhas = [norma("Lei ordinária", "556", "2006-07-25", plano),
+                  norma("Lei ordinária", "556", "2006-09-19", f"Parte vetada pelo Governador do Estado, do Projeto de Lei nº 015/06, "
+                                                              f"convertido na Lei nº 556, de 25 de julho de 2006, que “{plano}")]
+        self.assertEqual(len(ementario.deduplicar(linhas)), 1)
+
+    def test_sem_a_data_do_ato_so_junta_a_mesma_ementa(self):
+        def sem_data(data, ementa):
+            return {**norma("Resolução", "1/2007", data, ementa), "data_ato": None}
+        linhas = [sem_data("2007-01-30", "Fica instituído o Sistema de Cadastramento, Acompanhamento e Fiscalização de Obras Públicas"),
+                  sem_data("2007-03-06", "Fica instituído o Sistema de Cadastramento, Acompanhamento e Fiscalização de Obras Públicas"),
+                  sem_data("2007-04-10", "O TRIBUNAL DE CONTAS DO ESTADO DE RORAIMA, no exercício de sua competência constitucional"),
+                  sem_data("2007-05-22", "O TRIBUNAL DE CONTAS DO ESTADO DE RORAIMA, no exercício de sua competência constitucional")]
+        self.assertEqual([u["data_pub"] for u in ementario.deduplicar(linhas)], ["2007-01-30", "2007-04-10", "2007-05-22"])
+
 
 class Esfera(unittest.TestCase):
     def test_do_estado(self):

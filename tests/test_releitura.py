@@ -131,6 +131,10 @@ class CabecalhosAntigos(unittest.TestCase):
         ("2003-07-16", "PORTARIA/GAB/SEAD N° 539 DE 15 DE JULHO DE 2003", "PORTARIA Nº 539/GAB/SEAD DE 15 DE JULHO DE 2003"),
         ("2007-01-10", "PORTARIA/JUCERR/PRESI/N.º01/2007", "PORTARIA Nº 01/2007/JUCERR/PRESI"),
         ("2001-10-19", "SETRABES PORTARIA N.º 393/01", "PORTARIA Nº 393/01/SETRABES"),
+        ("2003-06-27", "LEI N.2 377 DE 26 DE JUNHO DE 2003.", "LEI Nº 377 DE 26 DE JUNHO DE 2003."),  # "º" lido como 2
+        ("2002-04-19", "PORTARIA N° 0 3 9 / 2 0 0 2", "PORTARIA Nº 039/2002"),
+        ("1999-11-08", "DECRETO Nº 3.632-K, DE 8 DE NOVEMBRO DE 1999", "DECRETO Nº 3.632-E, DE 8 DE NOVEMBRO DE 1999"),
+        ("2005-03-04", "DECRETO Nº 6.178-E DE 4 DE\nFEVEREIRO DE 2005.", "DECRETO Nº 6.178-E DE 4 DE FEVEREIRO DE 2005.\n"),
         # citação, anexo e texto corrido ficam como estão
         ("2002-01-10", "ANEXO DA PORTARIA N.° 0108/03", "ANEXO DA PORTARIA N.° 0108/03"),
         ("2002-01-10", "Art. 2º Revoga a PORTARIA Nº 12/2001", "Art. 2º Revoga a PORTARIA Nº 12/2001"),
@@ -147,6 +151,15 @@ class CabecalhosAntigos(unittest.TestCase):
                   "RESOLVE:\nDesignar o servidor FULANO DE TAL para responder pela chefia da Divisão.\n")
         lidos = atos.Extrator().extrair_edicao([(1, 4, pagina)], "2003-09-01")
         self.assertEqual([(a["tipo"][:8], a["numero"]) for a in lidos], [("Portaria", "089-P/2003/PROGE/GAB")])
+
+    def test_decreto_sem_ementa_vale_o_artigo_primeiro(self):
+        pagina = ("DECRETO Nº 1.974-E, de 05 de maio de 1998.\nO GOVERNADOR DO ESTADO DE RORAIMA, no uso das atribuições que lhe confere o "
+                  "artigo 62 da Constituição Estadual,\nDECRETA:\nArt. 1º - Fica criada a Escola Estadual CRISTO REIS, localizada na Vicinal 1, "
+                  "Município de Alto Alegre.\nArt. 2º - Este Decreto entra em vigor na data de sua publicação.\n"
+                  "Palácio Senador Hélio Campos - RR, 05 de maio de 1998.\nNEUDO RIBEIRO CAMPOS\nGovernador do Estado\n")
+        (a,) = atos.Extrator().extrair_edicao([(1, 2, pagina)], "1998-05-14")
+        self.assertEqual(a["tipo"], "Decreto regulamentar / normativo")
+        self.assertEqual(a["ementa"], "Fica criada a Escola Estadual CRISTO REIS, localizada na Vicinal 1, Município de Alto Alegre")
 
     def test_diario_recente_nao_muda(self):
         pagina = "SEINF/DPAF/PORTARIA Nº 1983/2022\nDesignar o servidor.\n"
