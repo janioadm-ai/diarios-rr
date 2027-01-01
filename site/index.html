@@ -369,7 +369,7 @@ addEventListener('message',e=>{if(!OK.test(e.origin)||!e.data||e.data.portal!==1
     </div>
     <button id="e-mais" class="mais" hidden>Carregar mais normas</button>
     <p class="nota" id="e-nota-cred" hidden>Créditos orçamentários: decretos que abrem ou reabrem créditos (suplementares, especiais e extraordinários), remanejam, transpõem ou transferem dotações e aprovam ou alteram o Quadro de Detalhamento da Despesa (QDD). As normas sobre a execução do orçamento (programação financeira, limitação de empenho, encerramento do exercício) ficam no Ementário de normas. Confira sempre a publicação original.</p>
-    <p class="nota" id="e-nota">Ementário: leis, decretos regulamentares, tributários, de calamidade, de imóveis e de ponto facultativo, portarias normativas, resoluções, instruções normativas e deliberações publicados no Diário Oficial. Os decretos que abrem créditos ou remanejam dotações ficam na aba Créditos orçamentários. Leis promulgadas pela Assembleia Legislativa e publicadas só no Diário da ALE aparecem com a marca "fora do Diário Oficial do Executivo", com link para a página do diário e para a ficha no SAPL; as leis de 1991 a 1997, anteriores ao acervo, vêm da ficha do SAPL. Relacionamentos lidos automaticamente da ementa; confira sempre a publicação original.</p>
+    <p class="nota" id="e-nota">Ementário: leis, decretos regulamentares, tributários, de calamidade, de imóveis e de ponto facultativo, portarias normativas, resoluções, instruções normativas e deliberações publicados no Diário Oficial. Os decretos que abrem créditos ou remanejam dotações ficam na aba Créditos orçamentários. Leis promulgadas pela Assembleia Legislativa e publicadas só no Diário da ALE aparecem com a marca "fora do Diário Oficial do Executivo", com link para a página do diário e para a ficha no SAPL. As leis de 1991 a 1997, anteriores ao acervo, e as marcadas como "não localizada nos diários do Executivo" vêm da ficha do SAPL. Nas que trazem a marca "texto só no diário", a leitura automática não reconheceu a página antiga: o link abre o Diário Oficial, e a ementa é a da ficha do SAPL. Relacionamentos lidos automaticamente da ementa; confira sempre a publicação original.</p>
   </section>
   <section id="aba-extrato" hidden aria-label="Extrato de publicações por CPF, CNPJ ou nome">
     <form id="d-form" autocomplete="off" novalidate>
@@ -412,7 +412,7 @@ addEventListener('message',e=>{if(!OK.test(e.origin)||!e.data||e.data.portal!==1
     </section>
     <p class="nota">Escolha o ano para ver o tamanho do arquivo antes de baixar. Anos grandes são divididos em volumes.</p>
     <div id="normasAno"></div>
-    <p class="nota" id="normasAno-nota" hidden>As leis promulgadas pela Assembleia abrem no Diário da ALE, e as de 1991 a 1997, no SAPL. “Decretos normativos” não inclui os tributários, de calamidade, de imóveis, de ponto facultativo e de créditos orçamentários, que têm tipo próprio nas abas Ementário e Créditos.</p>
+    <p class="nota" id="normasAno-nota" hidden>As leis promulgadas pela Assembleia abrem no Diário da ALE; as de 1991 a 1997 e as não localizadas nos diários, no SAPL. “Decretos normativos” não inclui os tributários, de calamidade, de imóveis, de ponto facultativo e de créditos orçamentários, que têm tipo próprio nas abas Ementário e Créditos.</p>
   </section>
 
   <footer class="rodape">
@@ -425,7 +425,7 @@ addEventListener('message',e=>{if(!OK.test(e.origin)||!e.data||e.data.portal!==1
       pessoais que aparecem nas buscas constam das publicações originais. A consulta não exige cadastro e as buscas são feitas no seu navegador.
       O site mede apenas acessos em conjunto (estatística agregada). Para pedir correção de um dado extraído incorretamente, use o botão
       <b>Sugestão ou erro</b>; o conteúdo oficial só pode ser alterado pela Imprensa Oficial.</p>
-    <p><b>Novidades:</b> veja <a href="https://github.com/janioadm-ai/diarios-rr/blob/main/CHANGELOG.md" target="_blank" rel="noopener">o que mudou no site</a> (última atualização em 31/12/2026).</p>
+    <p><b>Novidades:</b> veja <a href="https://github.com/janioadm-ai/diarios-rr/blob/main/CHANGELOG.md" target="_blank" rel="noopener">o que mudou no site</a> (última atualização em 01/01/2027).</p>
     <p class="autor">Criado por <a href="https://sites.google.com/view/marcioazevedo/in%C3%ADcio" target="_blank" rel="noopener"><b>Márcio Jânio Campos de Azevedo</b></a>,
       servidor público do Estado de Roraima desde 2002.</p>
     <p class="ia">Estruturação técnica e desenvolvimento com apoio do Claude (IA da Anthropic), a partir das especificações do autor.</p>
@@ -1308,8 +1308,12 @@ async function eNormaDoLink(){
   const linhas = await (await eDb()).query("SELECT id, tipo, ano, numero, numero_base, data_ato, veiculo FROM normas WHERE numero_base = ?", [+num]);
   return linhas.find(r => eChave(r) === alvo) || {numero_base: +num};
 }
+// Leis que a leitura dos diários não trouxe (r.situacao): em outro veículo, em página antiga do DOE, anteriores a 1998 ou só na ficha da Assembleia
+const SO_NA_FICHA = "publicacao_nao_informada", NAO_LOCALIZADA = "não localizada nos diários do Executivo";
+const eNaPagina = r => r.situacao === "fora_do_doe" || r.situacao === "no_doe";  // o link já abre a página publicada
 // "DOE nº 5315, de 29/12/2026, pág. 111" ou "Diário da ALE nº 4408, de 13/05/2025, pág. 6"
-const ePublicacao = r => (r.veiculo || "DOE") + (r.edicao ? ` nº ${r.edicao}` : "") + (r.data_pub ? `${r.edicao ? "," : ""} de ${dataBR(r.data_pub)}` : "") + (r.pagina ? `, pág. ${r.pagina}` : "");
+const ePublicacao = r => (r.veiculo || "DOE") + (r.edicao ? ` nº ${r.edicao}` : "") + (r.data_pub ? `${r.edicao ? "," : ""} de ${dataBR(r.data_pub)}` : "") + (r.pagina ? `, pág. ${r.pagina}` : "")
+  + (r.situacao === SO_NA_FICHA && r.data_pub ? ", segundo a ficha do SAPL" : "");
 const TIPO_CREDITO = "Decreto orçamentário (créditos)";
 let E_CREDITOS = false;  // aba "Créditos orçamentários" aberta
 
@@ -1399,11 +1403,8 @@ function eDesenhar(r, vai, vem){
   const div = document.createElement("div");
   div.className = "e-item";
   const pub = `DOE nº ${esc(r.edicao || "—")}, de ${dataBR(r.data_pub)}, pág. ${r.pagina}`;
-  // lei fora do acervo do DOE: publicada no Diário da ALE (promulgada pela Assembleia) ou anterior a 1998
-  const fora = r.veiculo ? `${esc(r.veiculo)}${r.edicao ? ` nº ${esc(r.edicao)}` : ""}${r.data_pub ? `, de ${dataBR(r.data_pub)}` : ""}${r.pagina ? `, pág. ${r.pagina}` : ""}` : "";
-  const selo = {anterior_ao_acervo: "anterior ao acervo do Consulte o DOE (1998 em diante)",
-                publicacao_nao_informada: "não localizada nos diários do Executivo"}[r.situacao] || "fora do Diário Oficial do Executivo";
-  const prova = r.situacao === "anterior_ao_acervo" ? "Texto integral no SAPL" : r.veiculo === "Publicação não informada" ? "Ficha no SAPL" : "Ver no diário";
+  const selo = {anterior_ao_acervo: "anterior ao acervo do Consulte o DOE (1998 em diante)", no_doe: "texto só no diário",
+                [SO_NA_FICHA]: NAO_LOCALIZADA}[r.situacao] || "fora do Diário Oficial do Executivo";
   const rel = [
     ...vai.map(x => `<div><b>${esc(x.verbo === "Cita" ? "Cita" : x.verbo + " o(a)")}</b> ${x.destino
       ? `<button type="button" data-norma="${x.destino}">${esc(x.titulo)}</button>` : esc(x.referencia)}</div>`),
@@ -1417,10 +1418,10 @@ function eDesenhar(r, vai, vem){
       <div class="em">${destacar(r.ementa, rx)}</div>
       <div class="meta">
         ${r.veiculo ? `<b>Tipo:</b> ${esc(r.tipo)}<br>
-        <b>Publicação:</b> ${r.situacao === "fora_do_doe" ? `<a href="${esc(r.url_original)}" target="_blank" rel="noopener">${fora}</a>` : fora}
+        <b>Publicação:</b> ${eNaPagina(r) ? `<a href="${esc(r.url_original)}" target="_blank" rel="noopener">${esc(ePublicacao(r))}</a>` : esc(ePublicacao(r))}
         · <span class="fora-doe">${selo}</span><br>
         ${r.observacao ? `<b>Observação:</b> ${esc(r.observacao)}<br>` : ""}
-        ${r.situacao === "fora_do_doe" ? "" : `<a href="${esc(r.url_original)}" target="_blank" rel="noopener">${prova}</a> · `}
+        ${eNaPagina(r) || r.url_original === r.url_copia ? "" : `<a href="${esc(r.url_original)}" target="_blank" rel="noopener">Texto integral no SAPL</a> · `}
         ${r.url_copia ? `<a href="${esc(r.url_copia)}" target="_blank" rel="noopener">Ficha no SAPL da Assembleia</a>` : ""}` : `
         <b>Órgão:</b> ${esc(eOrgaos(r.orgao) || "—")} · <b>Tipo:</b> ${esc(r.tipo)}<br>
         <b>Publicação:</b> <a href="${esc(r.url_original)}#page=${r.pagina}" target="_blank" rel="noopener">${pub}</a>${r.esfera ? `
@@ -1526,12 +1527,12 @@ async function eCsv(){
   const btn = $("#e-csv"); btn.textContent = "Gerando…";
   try{
     const db = await eDb();
-    const [sql, par] = eSql(eEstado.f, "n.tipo, n.titulo, n.numero, n.data_ato, n.ementa, n.orgao, n.edicao, n.data_pub, n.pagina, n.url_original, n.veiculo", eOrdem());
+    const [sql, par] = eSql(eEstado.f, "n.tipo, n.titulo, n.numero, n.data_ato, n.ementa, n.orgao, n.edicao, n.data_pub, n.pagina, n.url_original, n.veiculo, n.situacao", eOrdem());
     const linhas = await db.query(sql, par);
     const c = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
     const cab = ["Tipo","Norma","Número","Data do ato","Ementa","Órgão","DOE nº (ou veículo)","Data de publicação","Página","Link"];
     const corpo = linhas.map(r => [r.tipo, r.titulo, r.numero, dataBR(r.data_ato), r.ementa, eOrgaos(r.orgao),
-      r.veiculo || r.edicao, dataBR(r.data_pub), r.pagina, r.veiculo ? r.url_original : `${r.url_original}#page=${r.pagina}`].map(c).join(";"));
+      r.situacao === "no_doe" ? r.edicao : r.situacao === SO_NA_FICHA ? `${r.veiculo} (${NAO_LOCALIZADA})` : r.veiculo || r.edicao, dataBR(r.data_pub), r.pagina, r.veiculo ? r.url_original : `${r.url_original}#page=${r.pagina}`].map(c).join(";"));
     const blob = new Blob(["\ufeff" + [cab.map(c).join(";"), ...corpo].join("\r\n")], {type: "text/csv;charset=utf-8"});
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob); a.download = E_CREDITOS ? "creditos-orcamentarios-consulte-o-doe.csv" : "ementario-consulte-o-doe.csv";
@@ -1575,7 +1576,7 @@ async function iniciarNormasAno(){
   for(const t of NORMAS_ANO){
     const quantas = em.por_ano[t.tipo], sec = document.createElement("section");
     if(!quantas) continue;
-    const faltam = (em.faltam || {})[t.tipo] || {}, anos = Object.keys(quantas).map(Number);
+    const faltam = (em.faltam || {})[t.tipo] || {}, naoUsados = (em.nao_usados || {})[t.tipo] || {}, anos = Object.keys(quantas).map(Number);
     sec.className = "baixar"; sec.setAttribute("aria-label", t.baixar);
     sec.innerHTML = `<div class="tit"><span>${t.baixar}<small>${t.resumo}</small></span></div><select aria-label="Ano"></select><div class="vols"></div>`;
     sec.querySelector(".tit").prepend($("#baixar svg").cloneNode(true));
@@ -1588,7 +1589,7 @@ async function iniciarNormasAno(){
       const bt = box.querySelector("button"), rotulo = bt.querySelector("span"), texto = rotulo.textContent;
       bt.addEventListener("click", async () => {
         bt.disabled = true; rotulo.textContent = "Gerando…"; box.querySelector(".aviso")?.remove();
-        try{ await nGerarPdf(t, ano, f); }
+        try{ await nGerarPdf(t, ano, f, naoUsados[ano] || []); }
         catch(e){ console.error(e); box.insertAdjacentHTML("beforeend", `<span class="aviso" role="alert">Não foi possível gerar o PDF agora. Tente de novo.</span>`); }
         bt.disabled = false; rotulo.textContent = texto;
       });
@@ -1601,13 +1602,13 @@ async function iniciarNormasAno(){
 // Botões de cada norma no PDF: ler o texto e abrir a publicação (DOE, Diário da ALE) ou a fonte (SAPL)
 function nLinks(r){
   const pag = r.pagina ? `, pág. ${r.pagina}` : "", ficha = r.url_copia ? [["Ver a ficha no SAPL", r.url_copia]] : [];
-  if(r.situacao === "fora_do_doe") return [[`Abrir no ${r.veiculo}${pag}`, r.url_original], ...ficha];
+  if(eNaPagina(r)) return [[`Abrir no ${r.situacao === "no_doe" ? "Diário Oficial" : r.veiculo}${pag}`, r.url_original], ...ficha];
   if(r.veiculo) return r.url_original === r.url_copia ? ficha : [["Ler o texto no SAPL", r.url_original], ...ficha];
   const chave = eChave(r);
   return [["Ler o texto no site", chave ? `${SITE}#norma-${chave}` : `${SITE}?${new URLSearchParams({"e-tipo": r.tipo, "e-numero": r.numero_base, "e-ano": r.ano})}#ementario`],
           [`Abrir no Diário Oficial${pag}`, `${r.url_original}#page=${r.pagina}`]];
 }
-async function nGerarPdf(t, ano, faltam){
+async function nGerarPdf(t, ano, faltam, naoUsados){
   const [P, linhas] = await Promise.all([novoPdf({compress: true}), eDb().then(db => db.query("SELECT * FROM normas WHERE ano = ? AND tipo = ? ORDER BY id", [ano, t.tipo]))]);
   const {doc, W, M, L, AZUL, CINZA, TX, texto, precisa} = P, leis = t.uma === "lei", mil = n => n.toLocaleString("pt-BR");
   const doEstado = linhas.filter(r => !r.esfera), outras = linhas.filter(r => r.esfera);
@@ -1619,16 +1620,19 @@ async function nGerarPdf(t, ano, faltam){
   const info = [["Neste arquivo", total(linhas.length) + (outras.length ? `: ${doEstado.length} do Estado e ${outras.length} de ${outras.some(r => r.esfera === "federal") ? "outros entes" : outras.length === 1 ? "município" : "municípios"} (no fim)` : "")]];
   if(leis && doEstado.length){
     const [a, b] = [doEstado[0], doEstado[doEstado.length - 1]];
-    info.push(["Numeração", (a === b ? `nº ${a.numero}` : `nº ${a.numero} a nº ${b.numero}`) + (faltam.length ? "" : ", sem falhas na sequência")]);
+    info.push(["Numeração", (a === b ? `nº ${a.numero}` : `nº ${a.numero} a nº ${b.numero}`) + (faltam.length ? "" : ", sem falhas na sequência") +
+      (naoUsados.length ? ` (o nº ${naoUsados.map(mil).join(" e o nº ")} não foi usado, segundo o SAPL)` : "")]);
   }
-  if(leis && faltam.length) info.push(["Não localizadas", `${faltam.length} ${faltam.length === 1 ? "número" : "números"} da sequência (lista no fim)`]);
-  const naAle = doEstado.filter(r => r.situacao === "fora_do_doe").length;
-  if(naAle) info.push(["Publicação", `${doEstado.length - naAle} no Diário Oficial do Estado e ${naAle} no Diário da Assembleia`]);
+  if(leis && faltam.length) info.push(["Números que faltam", `${faltam.length} (lista no fim)`]);
+  const naAle = doEstado.filter(r => r.situacao === "fora_do_doe").length, soNaFicha = doEstado.filter(r => r.situacao === SO_NA_FICHA).length;
+  const onde = [[doEstado.length - naAle - soNaFicha, soNaFicha ? "no DOE" : "no Diário Oficial do Estado"], [naAle, "no Diário da Assembleia"],
+    [soNaFicha, `${soNaFicha === 1 ? "não localizada" : "não localizadas"} (dados da ficha do SAPL)`]].filter(([n]) => n).map(([n, s]) => `${n} ${s}`);  // cabe em uma linha
+  if(naAle || soNaFicha) info.push(["Publicação", onde.length > 1 ? `${onde.slice(0, -1).join(", ")} e ${onde[onde.length - 1]}` : onde[0]]);
   if(ANOS[0]?.fim) info.push(["Atualizado até", `${ANOS[0].ultima_edicao ? "DOE nº " + ANOS[0].ultima_edicao + ", de " : "DOE de "}${dataBR(ANOS[0].fim)}`]);
   P.abertura(titulo, [...info, ["Gerado em", P.gerado]]);
   texto(`Cada ${t.uma} tem botões: um para ler o texto e outro para abrir a publicação original. ` +
     (leis ? "" : "A seleção é automática, pela ementa, e não inclui decretos tributários, de calamidade, de imóveis, de ponto facultativo nem de créditos orçamentários, que têm tipo próprio no site. ") +
-    `Este arquivo não informa se ${leis ? "a lei" : "o decreto"} continua em vigor. A ementa é lida automaticamente do diário e pode ter erros: para fins legais, confira a publicação original.`, 9.5, "normal", CINZA);
+    `Este arquivo não informa se ${leis ? "a lei" : "o decreto"} continua em vigor. A ementa é lida automaticamente do diário${leis ? " ou vem da ficha do SAPL" : ""} e pode ter erros: para fins legais, confira a publicação original.`, 9.5, "normal", CINZA);
   P.y += 3;
 
   const X = M + 1, LT = L - 12;  // coluna de texto um pouco mais estreita, para cansar menos a vista
@@ -1644,7 +1648,7 @@ async function nGerarPdf(t, ano, faltam){
   };
   const norma = r => {
     const nome = r.titulo, ementa = r.ementa || "Ementa não localizada. Veja o texto da publicação.";
-    const notas = [`Publicação: ${ePublicacao(r)}${r.esfera ? ` · ${eDeQuem(r)}` : ""}${r.situacao === "anterior_ao_acervo" ? " (anterior ao acervo do site, que começa em 1998)" : ""}`];
+    const notas = [`Publicação: ${ePublicacao(r)}${r.esfera ? ` · ${eDeQuem(r)}` : ""}${r.situacao === "anterior_ao_acervo" ? " (anterior ao acervo do site, que começa em 1998)" : r.situacao === SO_NA_FICHA ? ` (${NAO_LOCALIZADA})` : ""}`];
     if(r.observacao) notas.push(`Observação: ${r.observacao}`);
     let repub = []; try{ repub = JSON.parse(r.republicacoes || "[]"); }catch{}
     const alt = 4 + P.altura(nome, 12.5, "bold", LT) + 1 + P.altura(ementa, 11, "normal", LT) + 1.5 + notas.reduce((s, n) => s + P.altura(n, 9.5, "normal", LT), 0) + repub.length * 5 + 2 + 7.4 + 5;
@@ -1671,8 +1675,10 @@ async function nGerarPdf(t, ano, faltam){
     outras.forEach(norma);
   }
   if(leis && faltam.length){
-    secao(`Números de ${ano} ainda não localizados`, "A numeração das leis é contínua, e estes números não foram encontrados nos diários do acervo. Clique em um número azul para abrir a ficha da lei no SAPL, o sistema de leis da Assembleia Legislativa." +
-      (faltam.some(([, ficha]) => !ficha) ? " Os números em cinza também não têm ficha na cópia do SAPL usada pelo site e podem nem ter sido usados." : ""));
+    const comFicha = faltam.some(([, ficha]) => ficha), semFicha = faltam.some(([, ficha]) => !ficha);
+    secao(`Números de ${ano} que faltam`, "A numeração das leis é contínua, e estes números não foram encontrados nos diários do acervo." +
+      (comFicha ? " Clique em um número azul para abrir a ficha da lei no SAPL, o sistema de leis da Assembleia Legislativa." : "") +
+      (semFicha ? ` ${comFicha ? "Os números em cinza" : "Eles"} também não têm ficha na cópia do SAPL usada pelo site e podem nem ter sido usados.` : ""));
     let x = X;
     doc.setFont("Roboto", "normal"); doc.setFontSize(11);
     for(const [n, ficha] of faltam){

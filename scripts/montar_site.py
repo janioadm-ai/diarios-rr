@@ -138,8 +138,8 @@ def main():
                 ls, ds = numeracao_mod.coletar(c0)
                 linhas_num += ls
                 datas_ed += ds
-    fora_doe = externas.ler()  # leis publicadas fora do DOE (ex.: Diário da ALE), de config/publicacoes_externas.csv
-    numeracao = numeracao_mod.calcular(linhas_num, datas_ed, externas=fora_doe)
+    fora_doe = externas.ler()  # leis que a leitura do DOE não trouxe (ex.: as do Diário da ALE), de config/publicacoes_externas.csv
+    numeracao = numeracao_mod.calcular(linhas_num + externas.no_acervo(fora_doe), datas_ed, externas=fora_doe)
     alvos = [x for x in numeracao["lacunas"] if x["situacao"] == "nao_localizado" and x["serie"] != "P"]
     normas = []  # ementário (todas as normas, de todos os anos, mesmo os que ficarem fora por limite)
     # do ano mais recente para o mais antigo: se houver limite, ficam os mais recentes
@@ -204,10 +204,10 @@ def main():
         print(f"{ano}: {ed} edições, {pg} páginas, {n_atos} atos, {tamanho/1e6:.0f} MB em {n} pedaço(s)")
 
     # ementário de normas: um banco só, com todas as normas em ordem cronológica
-    # leis que não estão no acervo do DOE, mas constam de fonte oficial externa: entram no ementário com o veículo
+    # leis que a leitura do DOE não trouxe, mas constam de fonte oficial externa: entram no ementário com a publicação
     chaves = {({"Lei ordinária": "lei", "Lei complementar": "lc"}.get(nm["tipo"]), nm["numero_base"], nm["ano"])
-              for nm in normas}
-    normas += externas.como_normas(fora_doe, chaves)
+              for nm in normas if not nm.get("esfera")}
+    normas += externas.como_normas(fora_doe, chaves, datas_ed)
     arq_em = Path(tempfile.mkdtemp()) / "ementario.sqlite"
     catalogo = ementario.catalogo_ale()  # leis da Assembleia: completa ementas ilegíveis e mostra os números que faltam
     n_normas, (n_rel, n_rel_ok) = ementario.gravar(normas, arq_em, catalogo)
@@ -218,7 +218,8 @@ def main():
     (saida / "ementario.json").write_text(json.dumps(
         {"normas": n_normas, "relacoes": n_rel, "tipos": EMENTARIO,
          "anos": sorted({nm["ano"] for nm in normas}, reverse=True),
-         "por_ano": por_ano, "faltam": faltam}, ensure_ascii=False))  # aba Download: normas de cada ano em PDF
+         "por_ano": por_ano, "faltam": faltam, "nao_usados": ementario.nao_usados(catalogo)},
+        ensure_ascii=False))  # aba Download: normas de cada ano em PDF
     print(f"Ementário: {n_normas} normas, {n_rel} relacionamentos ({n_rel_ok or 0} ligados), {tam_em/1e6:.0f} MB")
 
     # no arquivo público vai só onde a citação está (DOE, data, página), sem o trecho: ele pode ter nomes de pessoas
