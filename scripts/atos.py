@@ -453,10 +453,12 @@ def _num_decreto(t):
 
 
 # texto da portaria na mesma linha do cabeçalho: "SEINF/DPAF/PORTARIA DE Nº 1983/2002 - Designar o servidor..."
-RX_TEXTO_NA_LINHA = re.compile(r"\s*[-–—.:,]{1,2}\s*(?=(?:Designar?|Autorizar?|Nomear?|Exonerar?|Conceder?|Tornar?|Lotar|Remover|Dispensar?|"
-                               r"Prorrogar?|Homologar?|Constituir?|Instituir?|Interromper|Suspender|Transferir|Retificar?|Determinar?|"
-                               r"Delegar?|Aprovar?|Instaurar?|Substituir|Revogar?|Colocar|Ceder|Alterar?|Cessar|Fixar?|Atribuir|"
-                               r"Elogiar|Aplicar|Retornar|Credenciar|Remanejar|Reconduzir|Readaptar|Redistribuir|Aposentar|Relotar)\b)")
+_VERBOS_PORTARIA = ("Designar|Autorizar|Nomear|Exonerar|Conceder|Tornar|Lotar|Remover|Dispensar|Prorrogar|Homologar|Constituir|Instituir|"
+                    "Interromper|Suspender|Transferir|Retificar|Determinar|Delegar|Aprovar|Instaurar|Substituir|Revogar|Colocar|Ceder|"
+                    "Alterar|Cessar|Fixar|Atribuir|Elogiar|Aplicar|Retornar|Credenciar|Remanejar|Reconduzir|Readaptar|Redistribuir|"
+                    "Aposentar|Relotar")
+RX_TEXTO_NA_LINHA = re.compile(r"\s*[-–—.:,]{1,2}\s*(?=(?:" + re.sub(r"r(?=\||$)", "r?", _VERBOS_PORTARIA) + "|" + _VERBOS_PORTARIA.upper()
+                               + r")\b)|\s+(?=(?:" + _VERBOS_PORTARIA + r")\b)")
 
 
 def _arrumar_antigo(texto, data_edicao):
@@ -500,7 +502,29 @@ def _arrumar_antigo(texto, data_edicao):
                 fim = fim[:corpo.start()] + "\n" + fim[corpo.end():]
             return f"{tipo} Nº {num.group(0).rstrip('.,') if siglas else num.group(0)}{'/' + siglas if siglas else ''}{fim}"
         return _data_por_extenso(f"{tipo} Nº {resto}", data_edicao)
-    return _juntar_data(RX_LINHA_ANTIGA.sub(troca, texto))
+    return _juntar_data(RX_LINHA_ANTIGA.sub(troca, _juntar_partido(texto)))
+
+
+def _juntar_partido(texto):
+    """Cabeçalho picado em várias linhas: "DECRETO" / "N.°" / "81 - P - de 02" / "de" / "Junho" / "de" / "2003."."""
+    linhas = texto.split("\n")
+    for i, linha in enumerate(linhas):
+        if linha.strip() != "DECRETO":
+            continue
+        partes = []
+        for parte in linhas[i + 1:i + 11]:
+            parte = parte.strip()
+            if len(parte) > 32 or re.match(r"[\"“]|[OA] GOVERNADOR|Abre|ABRE|Art", parte):
+                break
+            partes.append(parte)
+            junto = " ".join(p for p in partes if p)
+            if re.search(r"\d.*\b(?:19|20)\d\d\W*$", junto) or re.match(r"(?i)DE (?:19|20)\d\d\b.*\bDE [A-ZÇ]{4,}$", junto):
+                junto = re.sub(r"(?i)^(DE (?:19|20)\d\d)\W+(.*)$", r"\2 \1.", junto)  # "DE 2004." / "N°6114-E DE 17 DE DEZEMBRO"
+                junto = re.sub(r"^(?:IV|W|M|H|N[s*])\W{0,2}\s?(?=\d)", "N° ", junto)
+                if re.match(r"N\W{0,4}(?:[º°o]\W{0,3})?\s*\d", junto):
+                    linhas[i:i + 1 + len(partes)] = [f"DECRETO {junto}"] + [""] * len(partes)
+                break
+    return "\n".join(linhas)
 
 
 RX_CAB_SEM_DATA = re.compile(r"^(?:LEI(?: COMPLEMENTAR)?|DECRETO|PORTARIA) Nº \d[^\n]{0,60}$")
@@ -877,6 +901,108 @@ RX_CAB_LEI_TORTO = re.compile(r"^\W{0,6}(?:\w{1,2}\W{1,3})?(?:L\s?E\s?[I1l|]|COM
 RX_SOBRA_CAB = re.compile(r"^\W*(?:N\s?[º°o.]*\s*\d+\W*)?(?:DE\s+)?(?:\d{1,2}\s*(?:DE\s+)?)?[A-ZÇ]{0,10}\W*(?:DE)?\s*(?:\d{4})?\W*$", re.I)
 
 
+RX_CAB_TORTO = re.compile(r"^(?P<antes>[^\n]{0,28}?)(?P<tipo>DECRETO|PORTARIA)\b(?P<resto>[^\n]{0,110})$", re.M)
+RX_CORPO_TORTO = R(r"^.{0,40}?\b(?:(?:O|A|SR|SRA)\.? (?:EXCELENTISSIM[OA] )?(?:SENHORA? )?(?:SECRETARI[OA]|GOVERNADORA?|VICE|PRESIDENTE|DIRETORA?|"
+                   r"PROCURADORA?|COMANDANTE|DELEGAD[OA]|CORREGEDORA?|REITORA?|CHEFE|DEFENSORA?|SUPERINTENDENTE|CORONEL|TENENTE)|RESOLVE|DECRETA|"
+                   r"ABRE NO ORCAMENTO|DISPOE SOBRE|(?:" + _VERBOS_PORTARIA.upper() + r") (?:[OA]S? |SEM |A PEDIDO|[A-Z]{3,} ))")
+RX_NAO_CAB_TORTO = R(r"\b(?:QUE|PUBLICAD[OA]S?|REFERENTE|CONFORME|CITAD[OA]S?|ALTERA\w*|REVOGA\w*|D\.?O\.?E|DIARIO|CONSIDERANDO|ANEXO|DEST[AE]|PRESENTE|"
+                     r"ENTRA\w*|LEGISLATIVO|SUPRA|ACIMA|ABAIXO|NESTA|MUNICIPAL|PRESIDENCIAL|FEDERAL|CONTRARIO|HOMOLOGA\w*)\b")
+RX_PISTA_TORTA = R(r"\bN\b|\bN[O0]\b|GAB|SEA[DO]|\d{2,4}|\bDE\b|^\W*$")
+RX_NUM_TORTO = re.compile(r"^\W{0,3}(?:D[EO]S?\s+)?(?:[NM]\W{0,4}(?:[º°oOe0]\W{0,3})?)?\s*(?P<num>\d{1,2}[.,]\d{3}|\d{2,4})(?![\d%*])(?P<suf>\s?[-–—.]?\s?[EP](?![A-Za-zÀ-ú]))?"
+                          r"(?P<ano>\s?/\s?(?:19|20)?\d\d(?!\d))?(?P<siglas>(?:\s?[-–/ ]\s?[A-Z]{2,12}){0,4})")
+
+
+def _cabecalhos_tortos(full, cabs, data_edicao):
+    """Diário antigo: decreto ou portaria com o cabeçalho sujo ("PORTARIA Nº 1355 P/98 - GAB/SEAD, 05 .de Janeiro de 1998") ou
+    com o número ilegível ("DECRETO Nº AS9 E DE..."), desde que o corpo do ato venha logo abaixo. Sem isso, o ato inteiro
+    ficaria grudado no anterior, e quem é citado nele apareceria no ato errado."""
+    ja, saida = {m.start() for m, _ in cabs}, []
+    for m in RX_CAB_TORTO.finditer(full):
+        antes, tipo, resto = m["antes"], m["tipo"], m["resto"]
+        letras = re.sub(r"[^A-Za-zÀ-ú]", "", antes)
+        if m.start() in ja or not letras.isupper() and letras or len(letras) > 3 and tipo == "DECRETO" or RX_NAO_SIGLA.search(antes):
+            continue
+        plano, fim = normalizar(resto), m.end()
+        if RX_NAO_CAB_TORTO.search(plano) or not RX_PISTA_TORTA.search(plano) or not RX_CORPO_TORTO.search(
+                re.sub(r"\s+", " ", normalizar(full[fim:fim + 300])).strip()):
+            continue
+        n = RX_NUM_TORTO.match(resto)
+        if not n and tipo == "DECRETO":  # número carimbado um pouco abaixo da linha: "DECRETO de 02 de abril de 1998." / "Nº 2.796 E"
+            baixo = re.match(r"\n\s*(N[\Wº][^\n]{3,60}?)(?=\n|\W*\bO GOVERNADOR)", full[fim:fim + 80])
+            n = RX_NUM_TORTO.match(baixo[1]) if baixo else None
+            fim += baixo.end() if n else 0
+        numero = ""
+        if n:
+            numero, suf = n["num"].replace(",", "."), re.sub(r"[^EP]", "", n["suf"] or "")
+            base = int(numero.replace(".", ""))
+            if tipo == "DECRETO" and not (suf == "P" or 1800 <= base < 10000):
+                numero = ""  # "DECRETO Nº 40R2-E": falta um algarismo
+            elif tipo == "DECRETO":
+                numero += f"-{suf or 'E'}"
+            else:
+                siglas = re.sub(r"\s*[-–/ ]\s*", "/", n["siglas"]).strip("/")
+                numero += (f"-{suf}" if suf else "") + re.sub(r"\s", "", n["ano"] or "") + (f" - {siglas}" if siglas else "")
+        data, d = "", RX_DATA_TORTA.search(resto)
+        mes = _mes_parecido(d["mes"], int(data_edicao[5:7])) if d else None
+        ano = re.sub(r"\D", "", d["ano"].replace("O", "0").replace("o", "0").replace("I", "1").replace("l", "1")) if d else ""
+        if mes and 1 <= int(d["d"]) <= 31 and (len(ano) == 4 and 1988 <= int(ano) <= int(data_edicao[:4])):
+            data = f", DE {int(d['d'])} DE {NOME_MES[mes]} DE {ano}"
+        saida.append((_Forcado(m.start(), fim, tipo, f" Nº {numero or '(ilegível)'}{data}"), tipo))
+    return saida
+
+
+RX_CAB_NUMERO = re.compile(r"^(?P<tipo>DECRETO|PORTARIA) Nº (?P<num>\d[\d.]*|\(ilegível\))(?P<resto>.*)$", re.S)
+
+
+def _pela_sequencia(atos):
+    """Número ilegível entre dois atos seguidos da mesma série, na mesma edição: entre a Portaria 143 e a 145 está a 144. Número
+    legível só é corrigido em decreto e se um único algarismo destoa (entre o 2.874-E e o 2.876-E, um "2575-E" é o 2.875-E):
+    as portarias saem fora de ordem (313, 317, 318...), e trocar o que foi lido estragaria números certos."""
+    def serie(a, c):
+        if c["tipo"] == "DECRETO":
+            return (re.search(r"^\s?-?\s?([EP])\b", c["resto"]) or [0, ""])[1]
+        return a["orgao"], bool(re.match(r"\s?-?\s?P\b", c["resto"]))
+
+    cabs = [RX_CAB_NUMERO.match(a["cabecalho"]) if a["especie"] in ("Decretos", "Portarias") else None for a in atos]
+    bons = [i for i, c in enumerate(cabs) if c and atos[i]["numero_base"] and "ilegível" not in c["num"]]
+    ja_tem = {(cabs[i]["tipo"], serie(atos[i], cabs[i]), atos[i]["numero_base"]) for i in bons}
+    for n, i in enumerate(bons):
+        for j in bons[n + 1:n + 7]:
+            base = atos[i]["numero_base"]
+            if j - i < 2 or atos[j]["numero_base"] - base != j - i or j - i > 6:
+                continue
+            a, b = cabs[i], cabs[j]
+            if a["tipo"] != b["tipo"] or serie(atos[i], a) != serie(atos[j], b):
+                continue
+            meio = range(i + 1, j)
+            errados = [k for k in meio if not (cabs[k] and atos[k]["numero_base"] == base + k - i)]
+
+            def troca(k):
+                c, certo = cabs[k], str(base + k - i)
+                if not c or c["tipo"] != a["tipo"] or (a["tipo"], serie(atos[i], a), base + k - i) in ja_tem:
+                    return False  # ou o número que falta já é de outro ato da edição
+                if "ilegível" in c["num"]:
+                    return a["tipo"] == "DECRETO" or atos[k]["orgao"] in ("", atos[i]["orgao"])
+                lido = re.sub(r"\D", "", c["num"])
+                return (a["tipo"] == "DECRETO" and j - i == 2 and serie(atos[k], c) == serie(atos[i], a) and len(lido) == len(certo)
+                        and sum(x != y for x, y in zip(lido, certo)) == 1)
+            if not errados or not all(map(troca, errados)):
+                break
+            for k in errados:
+                c, num = cabs[k], str(base + k - i)
+                if "." in a["num"] and len(num) > 3:
+                    num = f"{num[:-3]}.{num[-3:]}"
+                sufixo = ""
+                if "ilegível" in c["num"]:
+                    sufixo = f"-{serie(atos[i], a)}" if a["tipo"] == "DECRETO" else (
+                        re.match(r"(?:\s?-?\s?P\b)?(?:\s?/\s?\d{2,4}\b)?(?:\s?[-–/]\s?[A-Z]{2,12})*", a["resto"])[0])
+                cab = f"{c['tipo']} Nº {num}{sufixo}{c['resto']}"
+                numero, numero_base = _numero(cab)
+                atos[k].update(cabecalho=cab[:200], numero=numero, numero_base=numero_base, numero_norm=numero_norm(numero))
+                cabs[k] = RX_CAB_NUMERO.match(cab)
+            break
+
+
 def _forcar_localizada(lei, full, ini, fim, cabs):
     """Cabeçalho certo para a lei da planilha: o que a leitura reconheceu, o que ela leu errado, ou um criado antes da ementa."""
     especie = "LEI_C" if lei["tipo"] == "Lei complementar" else "LEI"
@@ -991,6 +1117,8 @@ class Extrator:
                 if not any(abs(m.start() - x) <= 8 for x in ja):
                     cabs.append((m, especie))
             cabs.sort(key=lambda c: c[0].start())
+        if data_edicao and data_edicao < ANTIGO_ATE:
+            cabs = sorted(cabs + _cabecalhos_tortos(full, cabs, data_edicao), key=lambda c: c[0].start())
         for lei in localizadas:
             i = next((i for i, pg in enumerate(paginas) if pg[1] == lei["pagina"]), None)
             if i is None:
@@ -1106,7 +1234,8 @@ class Extrator:
                         or (not antigo and re.search(r"S ?U ?M ?A ?R ?I ?O", antes_cab))):
                     continue
             if (data_edicao and data_ato and especie in NUMERADOS and especie not in ("DECRETO", "LEI", "LEI_C")
-                    and data_ato < _menos_dias(data_edicao, 365)):
+                    and data_ato < _menos_dias(data_edicao, 365)
+                    and not (antigo and RX_CORPO_TORTO.search(re.sub(r"\s+", " ", normalizar(segmento[:300])).strip()))):
                 continue  # ex.: "RESOLUÇÃO Nº 17, DE 20 DE JUNHO DE 2011" citada num diário de 2026
             if data_edicao and data_ato and especie == "DECRETO" and data_ato < _menos_dias(data_edicao, 3):
                 antes = full[max(0, m.start() - 200):m.start()].rstrip().rsplit("\n", 1)[-1].strip()
@@ -1117,7 +1246,7 @@ class Extrator:
             numero, numero_base = _numero(cab)
             # o anexo do decreto repete o cabeçalho dele ("DECRETO Nº 6.512-E DE 27 DE JULHO DE 2005", sem o corpo do ato)
             este = (especie, numero_norm(numero))
-            if antigo and especie in ("DECRETO", "LEI", "LEI_C") and not lei:
+            if antigo and especie in ("DECRETO", "LEI", "LEI_C") and not lei and numero:
                 if este in lidos and not RX_CORPO_ANTIGO.search(normalizar(segmento[:600])):
                     continue
                 lidos.add(este)
@@ -1128,6 +1257,8 @@ class Extrator:
                          "data_ato": data_ato, "meta_id": meta_id, "pagina": npag,
                          "orgao": ("|" + "|".join(orgaos) + "|") if orgaos else "",
                          "_m": m, "_sobra": sobra})
+        if antigo:
+            _pela_sequencia(atos)
         # O texto de cada ato vai até o próximo ato ACEITO. Um cabeçalho descartado (citação, título de
         # tabela, "LEI Nº 1030/2016" num anexo) não corta o ato anterior: seu texto, com nomes e tudo,
         # continua pesquisável dentro do ato em que aparece.

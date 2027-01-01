@@ -150,9 +150,9 @@ def _ano_ref(data):
 
 def _titulo(tipo, numero, data_ato, cabecalho):
     nome = NOME_TIPO.get(tipo, tipo)
-    if not numero:
+    if not numero and "(ilegível)" not in (cabecalho or ""):
         return cabecalho
-    t = f"{nome} nº {numero}"
+    t = f"{nome} nº {numero or '(ilegível)'}"
     if data_ato:
         a, m, d = int(data_ato[:4]), int(data_ato[5:7]), int(data_ato[8:10])
         t += f", de {d:02d} de {MESES[m - 1]} de {a}"

@@ -161,6 +161,33 @@ class CabecalhosAntigos(unittest.TestCase):
         self.assertEqual(a["tipo"], "Decreto regulamentar / normativo")
         self.assertEqual(a["ementa"], "Fica criada a Escola Estadual CRISTO REIS, localizada na Vicinal 1, Município de Alto Alegre")
 
+    def ler(self, data, *atos_):
+        corpo = ("\nO GOVERNADOR DO ESTADO DE RORAIMA, no uso das atribuições de seu cargo,\nDECRETA:\nArt. 1º É concedido o Diploma "
+                 "Amigo de Roraima a {}, bombeiro.\n")
+        portaria = "\nO SECRETÁRIO DE ESTADO DA SAÚDE, no uso das atribuições legais, RESOLVE:\nDesignar a servidora {} para a comissão.\n"
+        texto = "".join(c + (corpo if c.startswith("DECRETO") else portaria).format(f"PESSOA {i}") for i, c in enumerate(atos_))
+        return [(a["cabecalho"], a["corpo"].count("PESSOA")) for a in atos.Extrator().extrair_edicao([(1, 1, texto)], data)]
+
+    def test_cabecalho_sujo_ou_ilegivel_nao_gruda_no_anterior(self):
+        lidos = self.ler("1998-01-05", "PORTARIA Nº 1354-P/98 - GAB/SEAD, 05 de Janeiro de 1998.",
+                         "PORTARIA Nº 1355 P/98 - GAB/SEAD, 05 .de Janeiro de 1998.", "PORTARIA NO MSIES PAIS GAB/SEAD, 07 de Janeiro de 1998,")
+        self.assertEqual(lidos, [("PORTARIA Nº 1354-P/98 - GAB/SEAD, 05 de Janeiro de 1998.", 1),
+                                 ("PORTARIA Nº 1355-P/98 - GAB/SEAD, DE 5 DE JANEIRO DE 1998", 1),
+                                 ("PORTARIA Nº (ilegível), DE 7 DE JANEIRO DE 1998", 1)])
+
+    def test_numero_pela_sequencia(self):
+        d = "DECRETO Nº {} de 02 de abril de 1998."
+        certos = [c for c, _ in self.ler("1999-07-26", d.format("2874-E"), d.format("2575-E"), d.format("2876-E"),
+                                         "DECRETO Nº AS9 E de 02 de abril de 1998.", d.format("2878-E"))]
+        self.assertEqual([c.split(" de ")[0].split(",")[0] for c in certos], [f"DECRETO Nº {n}-E" for n in range(2874, 2879)])
+        # portarias saem fora de ordem: número legível fica como foi lido
+        p = "PORTARIA Nº {}/SESAU/DEPAF, 08 de Junho de 1998."
+        self.assertEqual([c for c, _ in self.ler("1998-06-17", p.format(316), p.format(313), p.format(318))],
+                         [p.format(n) for n in (316, 313, 318)])
+        # o 2.024-E que falta entre os dois está mais adiante na edição: o 2.026-E fica
+        certos = [c for c, _ in self.ler("1998-06-02", *(d.format(n) for n in ("2.023-E", "2.026-E", "2.025-E", "2.024-E")))]
+        self.assertEqual([c.split(" de ")[0] for c in certos], [f"DECRETO Nº 2.0{n}-E" for n in (23, 26, 25, 24)])
+
     def test_diario_recente_nao_muda(self):
         pagina = "SEINF/DPAF/PORTARIA Nº 1983/2022\nDesignar o servidor.\n"
         self.assertEqual(atos.Extrator().extrair_edicao([(1, 1, pagina)], "2022-09-01"), [])

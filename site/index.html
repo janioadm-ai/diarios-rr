@@ -1605,7 +1605,7 @@ function nLinks(r){
   if(eNaPagina(r)) return [[`Abrir no ${r.situacao === "no_doe" ? "Diário Oficial" : r.veiculo}${pag}`, r.url_original], ...ficha];
   if(r.veiculo) return r.url_original === r.url_copia ? ficha : [["Ler o texto no SAPL", r.url_original], ...ficha];
   const chave = eChave(r);
-  return [["Ler o texto no site", chave ? `${SITE}#norma-${chave}` : `${SITE}?${new URLSearchParams({"e-tipo": r.tipo, "e-numero": r.numero_base, "e-ano": r.ano})}#ementario`],
+  return [["Ler o texto no site", chave ? `${SITE}#norma-${chave}` : `${SITE}?${new URLSearchParams({"e-tipo": r.tipo, ...(r.numero_base && {"e-numero": r.numero_base}), "e-ano": r.ano})}#ementario`],
           [`Abrir no Diário Oficial${pag}`, `${r.url_original}#page=${r.pagina}`]];
 }
 async function nGerarPdf(t, ano, faltam, naoUsados){
