@@ -534,6 +534,8 @@ def _juntar_partido(texto):
                 junto = re.sub(r"^(?:[iIlTJ]?V|W|M|H|N[a-z*])[\W_º]{0,3}\s?(?=[\dI])", "N° ", junto)
                 if re.match(r"N\W{0,4}(?:[º°o]\W{0,3})?\s*\d", junto):
                     linhas[i:i + 1 + len(partes)] = [f"DECRETO {junto}"] + [""] * len(partes)
+                    if "".join(linhas[i + 1 + len(partes):i + 2 + len(partes)]).strip().upper() == "DE":
+                        linhas[i + 1 + len(partes)] = ""
                 break
     return "\n".join(linhas)
 
