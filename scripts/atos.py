@@ -423,11 +423,11 @@ def _data_por_extenso(linha, data_edicao):
 
 # topo das páginas antigas: "BOA VISTA, 19 DE OUTUBRO DE 2001   Diário Oficial   PÁG. 07"
 RX_TOPO_ANTIGO = re.compile(r"^[^\n]{0,70}(?:\bVISTA\b[^\n]{0,90}\bP?[ÁA]G\b|\bP?[ÁA]G\b[^\n]{0,70}\bVISTA\b)[^\n]{0,40}$", re.I)
-# "Art. 1º" como sai das páginas escaneadas: "Art.lo -", "Artl" -", "Am. 1º -", "Art. io -"
 RX_SOBRA_INICIO = re.compile(r"^[\W_ºª°]*(?:[a-z\d]\W?\s+(?=[A-ZÀ-Ý]))?")  # "º Ficam", "r É ponto facultativo"
 RX_VIGENCIA = re.compile(r"\b(?:Est[ea]|[OA]\s+presente)\s+(?:Decreto|Portaria|Resolu\w+|Ato)\s+(?:entra|ter[áa])|\bRevog\w+[- ]se\b|"
                          r"\bPal[áa]cio\s+Sen", re.I)
 RX_FIM_DO_ARTIGO = re.compile(r"\s*(?:\bArt\w{0,4}\W{0,3})?\s*(?:\b\d\s?[º°ªo*\"']?\W{0,6})?$")
+# "Art. 1º" como sai das páginas escaneadas: "Art.lo -", "Artl" -", "Am. 1º -", "Art. io -"
 RX_ART1_ANTIGO = re.compile(r"^\W{0,4}A[rmn][tifl]{0,2}\W{0,3}\s?(?:[1lIiTt](?:[º°o0*\"'•a9]{1,2}|\b)|[ÉE]º)\W{0,6}\s*", re.M)
 # decreto antigo sem ementa: "Fica nomeada a servidora..." e "Fica criada a Escola..." dizem o mesmo que "Nomear" e "Cria"
 VERBO_HOJE = {"NOME": "NOMEAR", "NONE": "NOMEAR", "EXONER": "EXONERAR", "DISPENS": "DISPENSAR", "DESIGN": "DESIGNAR", "AGREG": "AGREGAR",
