@@ -397,11 +397,14 @@ def _inclinacao(palavras, h):
 
 def _encadear(palavras, h, inclinacao):
     """Linhas: cada palavra se liga à vizinha da esquerda na mesma altura. Aguenta página torta."""
-    linhas = []
+    linhas, faixas = [], collections.defaultdict(set)  # faixas: altura na página -> linhas cuja última palavra está ali
+    faixa = lambda w: int(_centro(w)[1]) // 200
     for w in sorted(palavras, key=lambda w: w[X]):
         x, melhor = _centro(w)[0], None
         b = (w[Y], w[Y] + w[AL])
-        for linha in linhas:
+        perto = set().union(*(faixas.get(faixa(w) + k, ()) for k in (-2, -1, 0, 1, 2)))
+        for n in sorted(perto):
+            linha = linhas[n]
             u = linha[-1]
             if x <= u[X] + 0.8 * u[LA]:
                 continue
@@ -423,26 +426,45 @@ def _encadear(palavras, h, inclinacao):
             if cobre >= 0.5:
                 custo = (1 - min(cobre, 1)) * 0.5 * h + max(w[X] - linha[-1][X] - linha[-1][LA], 0) * 0.03
                 if melhor is None or custo < melhor[0]:
-                    melhor = custo, linha
+                    melhor = custo, n
         if melhor:
-            melhor[1].append(w)
+            n = melhor[1]
+            faixas[faixa(linhas[n][-1])].discard(n)
+            linhas[n].append(w)
         else:
+            n = len(linhas)
             linhas.append([w])
-    # palavra curta que ficou sozinha porque a caixa da vizinha saiu larga demais: volta para a linha onde está
-    cheias, todas = [ln for ln in linhas if len(ln) > 2], []
+        faixas[faixa(w)].add(n)
+    return _encaixar(linhas, h, inclinacao)
+
+
+def _encaixar(linhas, h, inclinacao):
+    """Pedaço de linha que ficou sozinho ("em", "- P/98") volta para o vão da linha de onde saiu."""
+    cheias, todas = [ln for ln in linhas if len(ln) > 3], []
+    por_altura = collections.defaultdict(list)
+    for n, ln in enumerate(cheias):
+        for k in {int(_centro(w)[1]) // 200 for w in ln}:
+            por_altura[k].append(n)
     for ln in linhas:
-        w = ln[0]
-        if len(ln) == 1 and len(chave(w[TXT])) <= 3:
-            for outra in cheias:
-                if outra[0][X] <= w[X] <= outra[-1][X] + outra[-1][LA] + 2 * h:
-                    u = min(outra, key=lambda o: abs(_centro(o)[0] - _centro(w)[0]))
-                    d = u[Y] + inclinacao * (_centro(w)[0] - _centro(u)[0])
-                    if min(d + u[AL], w[Y] + w[AL]) - max(d, w[Y]) > 0.5 * min(u[AL], w[AL]):
-                        outra.append(w)
-                        outra.sort(key=lambda o: o[X])
-                        break
-            else:
-                todas.append(ln)
+        if len(ln) > 3 or sum(len(chave(w[TXT])) for w in ln) > 8:
+            todas.append(ln)
+            continue
+        ini, fim = ln[0][X], max(w[X] + w[LA] for w in ln)
+        x, y = _centro(ln[len(ln) // 2])
+        for n in dict.fromkeys(n for k in (-1, 0, 1) for n in por_altura.get(int(y) // 200 + k, ())):
+            outra = cheias[n]
+            if not outra[0][X] <= ini <= outra[-1][X] + outra[-1][LA] + 2 * h:
+                continue
+            u = min(outra, key=lambda o: abs(_centro(o)[0] - x))
+            d = u[Y] + inclinacao * (x - _centro(u)[0])
+            w = max(ln, key=lambda o: o[AL])
+            cobre = (min(d + u[AL], w[Y] + w[AL]) - max(d, w[Y])) / max(1, min(u[AL], w[AL]))
+            ocupa = sum(max(0, min(fim, o[X] + o[LA]) - max(ini, o[X])) for o in outra)
+            curta = len(ln) == 1 and len(chave(ln[0][TXT])) <= 3
+            if cobre > (0.5 if curta else 0.35) and (curta or ocupa < 0.3 * (fim - ini)):
+                outra += ln
+                outra.sort(key=lambda o: o[X])
+                break
         else:
             todas.append(ln)
     return todas
@@ -455,15 +477,14 @@ def _calha(palavras, larg, alt):
         return None
     melhor = None
     for s in (k * 0.005 for k in range(-8, 9)):
-        faixas = [(w[X] - s * (_centro(w)[1] - alt / 2), w[LA]) for w in corpo]
+        ini = sorted(w[X] - s * (_centro(w)[1] - alt / 2) for w in corpo)
+        fim = sorted(w[X] + w[LA] - s * (_centro(w)[1] - alt / 2) for w in corpo)
         for x in range(int(larg * 0.38), int(larg * 0.64), 15):
-            cruza = sum(a + 3 < x < a + la - 3 for a, la in faixas)
-            if melhor and cruza > melhor[0]:
-                continue
+            antes, acabou = bisect.bisect_left(ini, x - 3), bisect.bisect_right(fim, x + 3)
+            cruza = max(0, antes - acabou)  # palavras por cima dessa linha vertical
             folga = 0
             if not cruza:
-                folga = (min((a for a, _ in faixas if a >= x - 3), default=larg)
-                         - max((a + la for a, la in faixas if a + la <= x + 3), default=0))
+                folga = (ini[antes] if antes < len(ini) else larg) - (fim[acabou - 1] if acabou else 0)
             nota_ = (cruza, -folga, abs(s), abs(x - larg / 2), x, s)
             if melhor is None or nota_[:4] < melhor[:4]:
                 melhor = nota_
@@ -477,6 +498,9 @@ def _calha(palavras, larg, alt):
 def _moda(valores, passo):
     c = collections.Counter(round(v / passo) for v in valores)
     return max(c, key=lambda k: c[k] + 0.6 * (c[k - 1] + c[k + 1])) * passo if c else None
+
+
+RX_TOPO_PAGINA = re.compile(r"DI[ÁA]RIO|OFICIAL|BOA\s?VISTA\s?,|P[ÁA]G", re.I)
 
 
 def montar(palavras, larg, alt):
@@ -505,7 +529,8 @@ def montar(palavras, larg, alt):
     inteiras, resto = [], []
     for linha in em_ordem(palavras):
         linha.sort(key=lambda w: w[X])
-        atravessa = min(w[Y] for w in linha) < 0.085 * alt  # cabeçalho da página
+        atravessa = (min(w[Y] for w in linha) < 0.09 * alt  # cabeçalho da página ("BOA VISTA, 16 DE MARÇO... PÁG. 11")
+                     and bool(RX_TOPO_PAGINA.search(" ".join(w[TXT] for w in linha))))
         for a, b in zip(linha, linha[1:]):
             if esquerda(a) and not esquerda(b):  # texto seguido por cima do espaço entre as colunas
                 invade = a[X] + a[LA] - meio(a) > fim_esq + 0.5 * h or b[X] - meio(b) < ini_dir - 0.5 * h

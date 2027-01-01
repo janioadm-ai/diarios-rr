@@ -349,6 +349,18 @@ NOME_MES = ["", "JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO", "JUL
             "NOVEMBRO", "DEZEMBRO"]
 
 
+def _verbo_de_hoje(ementa):
+    return RX_FICA.sub(lambda m: VERBO_HOJE[m[1]], normalizar(ementa).strip(" “\"'"))
+
+
+def _sem_topo_antigo(texto):
+    linhas = texto.split("\n")
+    for i, linha in enumerate(linhas[:4]):
+        if RX_TOPO_ANTIGO.match(linha):
+            return "\n".join(linhas[:i] + linhas[i + 1:])
+    return texto
+
+
 def _mes_parecido(nome, mes_edicao):
     """Mês de nome mais parecido com o lido; no empate (JUNHO x JULHO), o mais perto da data do diário."""
     import difflib
@@ -376,10 +388,49 @@ def _data_por_extenso(linha, data_edicao):
     return linha
 
 
+# topo das páginas antigas: "BOA VISTA, 19 DE OUTUBRO DE 2001   Diário Oficial   PÁG. 07"
+RX_TOPO_ANTIGO = re.compile(r"^[^\n]{0,70}(?:BOA\s?VISTA\b[^\n]{0,90}\bP[ÁA]G\b|\bP[ÁA]G\b[^\n]{0,70}BOA\s?VISTA\b)[^\n]{0,40}$", re.I)
+# "Art. 1º" como sai das páginas escaneadas: "Art.lo -", "Artl" -", "Am. 1º -", "Art. io -"
+RX_ART1_ANTIGO = re.compile(r"^\W{0,4}A[rmn][tifl]{0,2}\W{0,3}\s?(?:[1lIiTt](?:[º°o0*\"'•a9]{1,2}|\b)|[ÉE]º)\W{0,6}\s*", re.M)
+# decreto antigo sem ementa: "Fica nomeada a servidora..." e "Fica criada a Escola..." dizem o mesmo que "Nomear" e "Cria"
+VERBO_HOJE = {"NOME": "NOMEAR", "NONE": "NOMEAR", "EXONER": "EXONERAR", "DISPENS": "DISPENSAR", "DESIGN": "DESIGNAR", "AGREG": "AGREGAR",
+              "REVERT": "REVERTER", "REFORM": "TRANSFERIR PARA A RESERVA", "PROMOV": "PROMOVER", "TRANSFER": "TRANSFERE",
+              "CRI": "CRIA", "INSTITU": "INSTITUI", "DECLAR": "DECLARA", "RATIFIC": "APROVA A RATIFICACAO", "APROV": "APROVA",
+              "FIX": "FIXA", "REGULAMENT": "REGULAMENTA", "ESTABELEC": "ESTABELECE", "DELEG": "DELEGA", "PRORROG": "PRORROGA",
+              "ALTER": "ALTERA", "REVOG": "REVOGA", "DENOMIN": "DECLARA A DENOMINACAO", "HOMOLOG": "APROVA A HOMOLOGACAO"}
+RX_SUJEIRA_INICIO = re.compile(r"^\W*(?:\w{1,2}\W+)?(?=[A-Z]{3})")
+RX_NORMA_ANTIGA = re.compile(NORMATIVO_INICIO.pattern + r"|^(?:INTRODUZ|REDUZ|CONCEDE|AUTORIZA|TRANSFORMA|EXTINGUE|ACRESCE|INCLUI|SUSPENDE|DETERMINA|"
+                             r"MODIFICA|DA |TORNA|ESTENDE|CRIAD|AMPLIA|ADOTA|TRANSFERE|RATIFICA|HOMOLOGA|DENOMINA|ORGANIZA|IMPLANTA|PROIBE|OBRIGA)")
+RX_FICA = re.compile(r"^(?:E|SAO|FICAM?)\s+(" + "|".join(VERBO_HOJE) + r")[AI]D[OA]S?\b")
+RX_CORPO_ANTIGO = re.compile(r"\bGOV\w*\s+(?:D[OEA]\s+)?\w|\bD ?E ?C ?R ?E ?T ?A\b|\bR ?E ?S ?O ?L ?V ?E\b")
+RX_DECRETO_SEM_N = re.compile(r"^\s*\S{1,3}?\s*(?=\d[\d.]{2,5}\s?[-–—]\s?[EP]\b)")
+
+
+def _num_decreto(t):
+    """Número do decreto como sai hoje: "2614 — E", "2635 E", "2004E", "1-869-E" e "2121-6 de" viram "2614-E", "2635-E"..."""
+    t = re.sub(r"^(\d)[-,](?=\d{3}\b)", r"\1.", t)
+    t = re.sub(r"^(\d[\d.]*)\s*[-–—]+\s*[FÉ]?([EPep])(?=de\b|DE\b|\W|$)", lambda m: f"{m[1]}-{m[2].upper()}", t)
+    t = re.sub(r"^(\d[\d.]*)\s*([EP])(?=\s*,?\s*(?:de|DE|De)\b)", r"\1-\2", t)
+    t = re.sub(r"^(\d[\d.]{2,5})-[6£€](?=\s+(?:de|DE)\b)", r"\1-E", t)
+    m = re.match(r"^(\d[\d.]*)-[BFRS8ghzx6](?=de\b|DE\b|\W|$)", t)
+    if m and 1800 <= int(m[1].replace(".", "") or 0) < 10000:  # o sufixo -P só existe em números menores
+        t = f"{m[1]}-E{t[m.end():]}"
+    return re.sub(r"^(\d[\d.]*-[EP])(?=[a-zA-Z])", r"\1 ", t)
+
+
+# texto da portaria na mesma linha do cabeçalho: "SEINF/DPAF/PORTARIA DE Nº 1983/2002 - Designar o servidor..."
+RX_TEXTO_NA_LINHA = re.compile(r"\s*[-–—.:,]{1,2}\s*(?=(?:Designar?|Autorizar?|Nomear?|Exonerar?|Conceder?|Tornar?|Lotar|Remover|Dispensar?|"
+                               r"Prorrogar?|Homologar?|Constituir?|Instituir?|Interromper|Suspender|Transferir|Retificar?|Determinar?|"
+                               r"Delegar?|Aprovar?|Instaurar?|Substituir|Revogar?|Colocar|Ceder|Alterar?|Cessar|Fixar?|Atribuir|"
+                               r"Elogiar|Aplicar|Retornar|Credenciar|Remanejar|Reconduzir|Readaptar|Redistribuir|Aposentar|Relotar)\b)")
+
+
 def _arrumar_antigo(texto, data_edicao):
     def troca(m):
         antes, tipo, depois = m["antes"].strip(" \t.,:;'\"“”*_|~•·-–/"), m["tipo"], m["depois"]
         siglas = ""
+        if len(antes) <= 2 and antes not in ("O", "o", "A", "a", "E", "e", "Do", "DO", "Ao", "AO", "No", "NO") and tipo[:2] in ("LE", "DE"):
+            antes = ""  # sujeira do papel antes do cabeçalho
         if antes:
             if not tipo.startswith("PORTARIA") or not RX_SIGLAS_ANTES.match(antes) or RX_NAO_SIGLA.search(antes):
                 return m.group(0)
@@ -388,8 +439,13 @@ def _arrumar_antigo(texto, data_edicao):
             s = RX_SIGLAS_DEPOIS.match(depois)
             if s:
                 siglas, depois = "/".join(filter(None, (siglas, s["s"]))), depois[s.end():]
+        depois = re.sub(r"\b(de|DE|De)(?=\d)", r"\1 ", depois)  # "de31 de março"
+        depois = re.sub(r"\b(\d{1,2})[!|'’.]{1,2}(?=\s*(?:de|DE)\s+[A-Za-zç]{3,9}\b)", r"\1", depois)  # "31! de março"
+        if tipo == "DECRETO":
+            depois = re.sub(r"(?<=[\sº°.*'])[Il](?=[.,]?\d{3}\s?[-–—]\s?[EP]\b)", "1", depois, count=1)  # "Nº I845-E"
+            depois = re.sub(r"^(\D{0,8})(\d.*)$", lambda x: x[1] + _num_decreto(x[2]), depois)
         n = RX_N_TORTO.match(depois) or (RX_SEM_N.match(depois) if tipo[:2] in ("LE", "DE") else None) or (
-            re.match(r"\s*(?=\d)", depois) if siglas else None)
+            RX_DECRETO_SEM_N.match(depois) if tipo == "DECRETO" else None) or (re.match(r"\s*(?=\d)", depois) if siglas else None)
         if not n:
             return m.group(0)
         resto = _arrumar_cab(re.sub(r"(?<=\d),(?=\d{3}\b)", ".", depois[n.end():], count=1))
@@ -397,9 +453,13 @@ def _arrumar_antigo(texto, data_edicao):
         if not num:
             return m.group(0)
         tipo = re.sub(r"\s+", " ", re.sub(r"^LE[1l|]", "LEI", tipo)).replace("LEICOMPLEMENTAR", "LEI COMPLEMENTAR")
-        if siglas:
+        if tipo.startswith("PORTARIA"):
             siglas = re.sub(r"\s*[/\-–]\s*", "/", siglas).strip("/. ")
-            return f"{tipo} Nº {num.group(0).rstrip('.,')}/{siglas}{resto[num.end():]}"
+            fim = resto[num.end():]
+            corpo = RX_TEXTO_NA_LINHA.search(fim[:80])
+            if corpo:
+                fim = fim[:corpo.start()] + "\n" + fim[corpo.end():]
+            return f"{tipo} Nº {num.group(0).rstrip('.,') if siglas else num.group(0)}{'/' + siglas if siglas else ''}{fim}"
         return _data_por_extenso(f"{tipo} Nº {resto}", data_edicao)
     return RX_LINHA_ANTIGA.sub(troca, texto)
 
@@ -833,7 +893,7 @@ class Extrator:
         for _, _, texto in paginas:
             t = _limpar_pagina(texto) + "\n"
             if data_edicao and data_edicao < ANTIGO_ATE:
-                t = _arrumar_antigo(t, data_edicao)
+                t = _arrumar_antigo(_sem_topo_antigo(t), data_edicao)
             inicios.append(pos)
             partes.append(t)
             pos += len(t)
@@ -865,7 +925,9 @@ class Extrator:
                 so_cab = _separar_cabecalho(m.group("tipo"), resto)[0][len(m.group("tipo")):]
                 so_cab = RX_DATA_CAB.sub("", SEM_MINUSCULAS.sub("", so_cab))
                 so_cab = re.sub(r"(?<=\d)\s*[-–]\s*[a-z]\b", "", so_cab)  # sufixo minúsculo: "39.960-e"
-                if any(ch.islower() for ch in so_cab) or "(DOE" in resto:
+                if (any(ch.islower() for ch in so_cab) or "(DOE" in resto) and not (
+                        data_edicao and data_edicao < ANTIGO_ATE and especie == "DECRETO" and re.match(r"^\s*Nº \d[\d.]*-[EP]\b", resto)
+                        and RX_CORPO_DECRETO.search(full[m.end():m.end() + 700]) and "(DOE" not in resto):
                     continue  # citação no meio do texto ("DECRETO n° 617-P, de 29/04/2025 (DOE...)")
             cabs.append((m, especie))
         if forcar:
@@ -885,6 +947,7 @@ class Extrator:
                 cabs.sort(key=lambda c: c[0].start())
 
         atos, secao, k = [], None, 0
+        antigo = bool(data_edicao) and data_edicao < ANTIGO_ATE
         for i, (m, especie) in enumerate(cabs):
             while k < len(marcos) and marcos[k][0] < m.start():
                 secao = marcos[k][1]
@@ -892,6 +955,8 @@ class Extrator:
             fim_seg = cabs[i + 1][0].start() if i + 1 < len(cabs) else len(full)
             cab, sobra = _separar_cabecalho(m.group("tipo"), m.group("resto"))
             sl = sobra.lstrip(" .")
+            if antigo and len(sl) <= 12:  # ponto final lido como vírgula, sujeira do papel: "DE 12 DE MARÇO DE 1998, |"
+                sl = sobra = ""
             if especie in NUMERADOS and sl and (sl[0] in ",;)" or sl[0].islower()):
                 # "DECRETO Nº 644-P, DE 7 DE ABRIL DE 2026, publicado..." = citação. Mas o cabeçalho que fecha a data
                 # com ponto ("...DE 8 DE JULHO DE 2013. janeiro de 2014, será d") é a coluna vizinha colada pelo PDF:
@@ -919,20 +984,27 @@ class Extrator:
                     corpo = depois[a1.end():]
                 else:
                     corpo = depois[rv.end():] if rv else depois
+                if antigo:
+                    corpo = RX_ART1_ANTIGO.sub("", corpo.lstrip(" \n.:;-–"), count=1)
                 ementa = _limpar(corpo, 300)
-            tipo, rotina = classificar(especie, cab, ementa, segmento, tem_ementa)
+            resumo = _verbo_de_hoje(ementa) if antigo else ementa
+            # decreto antigo quase nunca tinha ementa: o Art. 1º ("Fica criada a Escola...") vale por ela
+            vale_ementa = tem_ementa or (antigo and especie == "DECRETO" and bool(NORMATIVO_INICIO.search(resumo)))
+            tipo, rotina = classificar(especie, cab, resumo, segmento, vale_ementa)
+            if antigo and tipo == "Decreto regulamentar / normativo" and not RX_NORMA_ANTIGA.search(
+                    RX_SUJEIRA_INICIO.sub("", normalizar(resumo))):
+                tipo = "Outros decretos"  # texto ilegível no lugar da ementa
             lei = getattr(m, "lei", None)
             if lei:
                 ementa = lei["ementa"]
             geral = lei or especie in ("DECRETO", "PORTARIA") and tem_ementa and efeito_geral(normalizar(ementa), segmento)
-            if tipo in VALIDAR and not rotina and not geral and not norma_valida(especie, cab, ementa, segmento, tem_ementa,
+            if tipo in VALIDAR and not rotina and not geral and not norma_valida(especie, cab, ementa, segmento, vale_ementa,
                                                                      data_edicao):
                 if especie in ("LEI", "LEI_C"):
                     continue  # "LEI Nº 1030/2016" em título de tabela/anexo ou citação: não é lei publicada
                 tipo = {"DECRETO": "Outros decretos", "PORTARIA": "Outras portarias"}.get(especie, "Outros atos de colegiados")
             # órgão: sigla no número > (decreto/lei: Governadoria + órgão citado na ementa)
             #        > contratante/signatário no texto > seção do diário
-            antigo = bool(data_edicao) and data_edicao < ANTIGO_ATE
             mapa = {**self.sigla_orgao, **SIGLAS_ANTIGAS} if antigo else self.sigla_orgao
             siglas = RX_SIGLAS.findall(normalizar(cab))
             orgaos = [mapa[s] for s in siglas if s in mapa]
@@ -958,10 +1030,12 @@ class Extrator:
                 # ("DECRETO Nº 36.066-E, DE 28 DE MAIO DE 2023" num diário de 28/05/2024) ou lei publicada meses depois
                 inicio = segmento[:900]
                 dia_mes = data_ato[5:7] == data_edicao[5:7] and abs(int(data_ato[8:10]) - int(data_edicao[8:10])) <= 3
-                corpo = RX_CORPO_DECRETO.search(inicio) or FORMULA["LEI"].search(normalizar(inicio))
+                corpo = RX_CORPO_DECRETO.search(inicio) or FORMULA["LEI"].search(normalizar(inicio)) or (
+                    antigo and RX_CORPO_ANTIGO.search(normalizar(inicio[:500])))
                 antes_cab = normalizar(full[max(0, m.start() - 1500):m.start()])
-                if (not corpo or not (dia_mes or tem_ementa) or re.search(r"PUBLICAD[OA] NO D", normalizar(segmento[:250]))
-                        or re.search(r"S ?U ?M ?A ?R ?I ?O", antes_cab)):
+                if (not corpo or not (dia_mes or tem_ementa or antigo) or re.search(r"PUBLICAD[OA] NO D", normalizar(segmento[:250]))
+                        # o sumário de hoje lista os decretos; o antigo, só os órgãos
+                        or (not antigo and re.search(r"S ?U ?M ?A ?R ?I ?O", antes_cab))):
                     continue
             if (data_edicao and data_ato and especie in NUMERADOS and especie not in ("DECRETO", "LEI", "LEI_C")
                     and data_ato < _menos_dias(data_edicao, 365)):
