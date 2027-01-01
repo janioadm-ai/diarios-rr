@@ -342,6 +342,18 @@ AUTORIDADES = [(re.compile(rx), orgao) for rx, orgao in [
     (_SEC + "PLANEJAMENTO", "SEPLAN"), (_SEC + "TRABALHO", "SETRABES"),
     (r"COMANDANTE\W{1,3}GERAL D[AO] POLICIA MILITAR", "Polícia Militar"), (r"COMANDANTE\W{1,3}GERAL DO CORPO DE BOMBEIROS", "Corpo de Bombeiros"),
 ]]
+# resoluções e instruções: o conselho ou o órgão que assina (o título da seção do diário antigo costuma ser de outro órgão)
+COLEGIADOS = [(re.compile(rx), orgao) for rx, orgao in [
+    (r"TRIBUNAL DE CONTAS", "Tribunal de Contas"), (r"DEFENSORIA PUBLICA", "Defensoria Pública"),
+    (r"COLEGIO DE PROCURADORES|CONSELHO SUPERIOR DO MINISTERIO PUBLICO|PROCURADORA?\W{1,3}GERAL D[EA] JUSTICA", "Ministério Público"),
+    (r"UNIVERSIDADE ESTADUAL DE RORAIMA|EDUCACAO SUPERIOR DE RORAIMA|\bFESUR\b|INSTITUTO SUPERIOR DE EDUCACAO", "UERR"),
+    (r"CONSELHO ESTADUAL D[AE] ASSISTENCIA SOCIAL|INTERGESTORA.{0,250}ASSISTENCIA SOCIAL|\bCEAS\b", "SETRABES"),
+    (r"CONSELHO ESTADUAL DE SAUDE|INTERGESTORES? BIPARTITE", "SESAU"), (r"CONSELHO ESTADUAL DE TRANSITO|\bCETRAN\b", "DETRAN"),
+    (r"CONSELHO ESTADUAL DE (?:EDUCACAO|CULTURA)|MAGISTERIO PUBLICO ESTADUAL", "SEED"), (r"JUNTA COMERCIAL", "JUCERR"),
+    (r"ESTRADAS DE RODAGEM|CONSELHO RODOVIARIO", "SEINF"), (r"\bFEMACT\b|FUNDACAO (?:ESTADUAL )?D[EO] MEIO AMBIENTE", "FEMARH"),
+    (r"CONSELHO DE PROCURADORES DO ESTADO", "PGE"), (r"DESENVOLVIMENTO RURAL SUSTENTAVEL", "SEADI"),
+    (r"CAMARA DE JULGAMENTO|RECURSOS FISCAIS", "SEFAZ"), (r"INSTITUTO SUPERIOR DE SEGURANCA", "SESP"),
+]]
 # repartições internas: sozinhas, não dizem de que órgão é a portaria
 SIGLAS_INTERNAS = {"GAB", "GABINETE", "DEPLAF", "DPAF", "DPLAF", "DEPAF", "DCCP", "DRH", "CPG", "DCE", "PRES", "PRESI",
                    "PRESIDENCIA", "UGAM", "CPL", "DAF", "DEO", "DEIT", "CONJUNTA", "DIRETORIA"}
@@ -405,6 +417,7 @@ def _data_por_extenso(linha, data_edicao):
 # topo das páginas antigas: "BOA VISTA, 19 DE OUTUBRO DE 2001   Diário Oficial   PÁG. 07"
 RX_TOPO_ANTIGO = re.compile(r"^[^\n]{0,70}(?:\bVISTA\b[^\n]{0,90}\bP?[ÁA]G\b|\bP?[ÁA]G\b[^\n]{0,70}\bVISTA\b)[^\n]{0,40}$", re.I)
 # "Art. 1º" como sai das páginas escaneadas: "Art.lo -", "Artl" -", "Am. 1º -", "Art. io -"
+RX_SOBRA_INICIO = re.compile(r"^[\W_ºª°]*(?:[a-z\d]\W?\s+(?=[A-ZÀ-Ý]))?")  # "º Ficam", "r É ponto facultativo"
 RX_VIGENCIA = re.compile(r"\b(?:Est[ea]|[OA]\s+presente)\s+(?:Decreto|Portaria|Resolu\w+|Ato)\s+(?:entra|ter[áa])|\bRevog\w+[- ]se\b|"
                          r"\bPal[áa]cio\s+Sen", re.I)
 RX_FIM_DO_ARTIGO = re.compile(r"\s*(?:\bArt\w{0,4}\W{0,3})?\s*(?:\b\d\s?[º°ªo*\"']?\W{0,6})?$")
@@ -1031,6 +1044,8 @@ class Extrator:
                     vigor = RX_VIGENCIA.search(corpo, 15)  # "Art. 2º - Este Decreto entra em vigor..." e a assinatura não são o assunto
                     corpo = RX_FIM_DO_ARTIGO.sub("", corpo[:vigor.start()]) if vigor else corpo
                 ementa = _limpar(corpo, 300)
+            if antigo:
+                ementa = RX_SOBRA_INICIO.sub("", ementa)
             resumo = _verbo_de_hoje(ementa) if antigo else ementa
             # decreto antigo quase nunca tinha ementa: o Art. 1º ("Fica criada a Escola...") vale por ela
             vale_ementa = tem_ementa or (antigo and especie == "DECRETO" and bool(NORMATIVO_INICIO.search(resumo)))
@@ -1064,6 +1079,11 @@ class Extrator:
             if antigo and not orgaos and especie in ("PORTARIA", "PORT_CONJ"):
                 quem = normalizar(segmento[:450])
                 orgaos = [o for rx, o in AUTORIDADES if rx.search(quem)][:1]
+            if antigo and not orgaos and especie in ("RESOLUCAO", "IN", "DELIBERACAO"):
+                quem = normalizar(cab + " " + segmento[:700])
+                orgaos = ([o for rx, o in COLEGIADOS + AUTORIDADES if rx.search(quem)]
+                          or [o for o in self.orgao_do_texto(quem) if o != "Governadoria / Casa Civil"])[:1]
+                sem_mapa = not orgaos
             # no diário escaneado, o título da seção (em moldura) muitas vezes não é lido: vale só se estiver por perto
             if not orgaos and secao and not sem_mapa and not (antigo and m.start() - inicio_secao > 6000):
                 orgaos = [secao]
