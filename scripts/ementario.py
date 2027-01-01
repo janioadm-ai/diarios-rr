@@ -38,9 +38,9 @@ CREATE TABLE normas (
     data_ato TEXT, data_pub TEXT, ementa TEXT, orgao TEXT,
     edicao TEXT, pagina INTEGER, url_original TEXT, url_copia TEXT,
     republicacoes TEXT,          -- JSON: outras publicações do mesmo ato (republicação, retificação)
-    veiculo TEXT,                -- só para atos publicados FORA do DOE (ex.: "Diário da ALE"); NULL = DOE
+    veiculo TEXT,                -- só nos externos (config/publicacoes_externas.csv): onde a ficha diz que saiu; NULL = lida no DOE
     observacao TEXT,             -- ex.: "Promulgada pelo Presidente da ALE após veto rejeitado"
-    situacao TEXT,               -- só externos: fora_do_doe | anterior_ao_acervo | publicacao_nao_informada
+    situacao TEXT,               -- só externos: fora_do_doe | no_doe | anterior_ao_acervo | publicacao_nao_informada
     esfera TEXT                  -- NULL = ato do Estado; "municipal" ou "federal" = ato de outro ente publicado no DOE
 );
 CREATE INDEX ix_n_tipo ON normas(tipo, id);
@@ -293,12 +293,12 @@ def montar(bancos_anuais, destino):
 
 
 def _chave_ato(l):
-    """Mesmo ato publicado mais de uma vez (republicação): mesma família, mesmo número e mesmo ano."""
+    """Mesmo ato publicado mais de uma vez (republicação): mesma família, mesmo número, mesmo ano e mesmo ente."""
     fam = FAMILIA.get(NOME_TIPO.get(l["tipo"], ""))
     if not (fam and l["numero"] and l["data_ato"]):
         return None
     num = re.sub(r"[^0-9A-Z/]", "", _sem_acento(l["numero"]).upper()).lstrip("0")
-    return fam, num, l["data_ato"][:4]
+    return fam, num, l["data_ato"][:4], l.get("esfera")
 
 
 def deduplicar(linhas):
@@ -336,7 +336,7 @@ def gravar(linhas, destino, catalogo=()):
                      l.get("veiculo"), l.get("observacao"), l.get("situacao"), l.get("esfera")))
         out.execute("INSERT INTO textos VALUES (?,?)", (i, l["texto"]))
         fam = FAMILIA.get(NOME_TIPO.get(l["tipo"], ""))
-        if fam and l["numero_base"] is not None:
+        if fam and l["numero_base"] is not None and not l.get("esfera"):  # "Lei nº 255" é a do Estado, não a de um município
             indice.setdefault((fam, l["numero_base"], l["ano"]), i)
             indice.setdefault((fam, l["numero_base"]), []).append(i)
 
@@ -357,6 +357,8 @@ def gravar(linhas, destino, catalogo=()):
             if alvo is None and ano is None:
                 cands = indice.get((fam, nb), [])
                 alvo = cands[0] if len(cands) == 1 else None
+            if l.get("esfera"):
+                alvo = None  # a lei municipal cita as do próprio município, que o site não tem
             if alvo == l["id"]:
                 continue
             verbos = [v for v in RX_VERBO.finditer(ementa[:m.start()])]
@@ -388,6 +390,7 @@ def por_ano(con):
 CATALOGO_ALE = Path(__file__).resolve().parent.parent / "rastreador" / "semente" / "sapl.json"
 TIPO_ALE = {"Lei ordinária": 2, "Lei complementar": 3}  # código do tipo no SAPL da Assembleia
 TIPO_DO_CATALOGO = {codigo: tipo for tipo, codigo in TIPO_ALE.items()}
+RX_NAO_USADO = re.compile(r"\W*n[ãa]o\s+utilizad[oa]\W*$", re.I)
 
 
 def catalogo_ale(caminho=CATALOGO_ALE):
@@ -395,12 +398,22 @@ def catalogo_ale(caminho=CATALOGO_ALE):
     return json.loads(Path(caminho).read_text(encoding="utf-8")) if Path(caminho).exists() else []
 
 
+def nao_usados(catalogo):
+    """Números de lei que não foram usados, segundo a ficha da Assembleia: {tipo: {ano: [número, ...]}}."""
+    saida = {}
+    for x in catalogo:
+        tipo = TIPO_DO_CATALOGO.get(x["tipo"])
+        if tipo and RX_NAO_USADO.match(x.get("ementa") or "") and x.get("data"):
+            saida.setdefault(tipo, {}).setdefault(int(x["data"][:4]), []).append(int(str(x["numero"]).replace(".", "")))
+    return saida
+
+
 def faltantes(con, catalogo):
     """Leis do Estado que ainda não estão no ementário: {tipo: {ano: [[número, id da ficha no SAPL ou 0], ...]}}.
 
     A numeração das leis é contínua, então um número pulado é uma lei que falta (ou um número que nunca foi usado).
     O ano vem do catálogo da Assembleia; sem ficha, é o da última lei conhecida antes daquele número."""
-    saida = {}
+    saida, fora = {}, nao_usados(catalogo)
     for tipo, codigo in TIPO_ALE.items():
         temos = dict(con.execute("SELECT numero_base, ano FROM normas WHERE tipo = ? AND esfera IS NULL", (tipo,)))
         fichas = {}
@@ -414,7 +427,7 @@ def faltantes(con, catalogo):
                 ano = temos[n]
                 continue
             ano, ficha = fichas.get(n, (ano, 0))
-            if ano:
+            if ano and n not in fora.get(tipo, {}).get(ano, ()):
                 saida.setdefault(tipo, {}).setdefault(ano, []).append([n, ficha])
     return saida
 

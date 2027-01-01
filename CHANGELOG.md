@@ -8,6 +8,20 @@ ou o e-mail marcio.janio.campos.azevedo@gmail.com.
 
 ---
 
+## 01/01/2027
+- **Mais 461 leis estaduais** no Ementário e nos PDFs por ano. São as que o site ainda não mostrava, a maior parte de 1998
+  a 2005 e de 2009 a 2012. Faltavam 483 números de lei e agora faltam 20 (17 de leis ordinárias e 3 de complementares),
+  cinco deles de dezembro de 2026. As Leis Complementares nº 65/2003 e 170/2010 saíram da conta: segundo o SAPL, esses
+  números não foram usados.
+- **253 dessas leis estavam no Diário Oficial**, a maioria em páginas antigas, escaneadas, que a leitura automática não
+  reconheceu. Cada uma foi conferida na imagem da página, e o link abre o diário nela. Elas têm a marca "texto só no
+  diário". Quando o diário traz número ou data diferente da ficha da Assembleia, a observação avisa.
+- **208 não foram localizadas nos diários do Executivo** e aparecem com essa marca, com os dados da ficha do SAPL e o link
+  do texto integral. Em 127 casos o motivo é conhecido: o site não tem o Diário Oficial da data que a ficha informa.
+- **Cerca de 600 ligações novas entre normas:** citações que não abriam nada agora levam à lei citada, como a Lei
+  Complementar nº 53/2001, do regime jurídico dos servidores.
+- **Lei municipal não se confunde mais com a estadual** de mesmo número, nem nas republicações nem nas ligações.
+
 ## 31/12/2026
 - **Leis e decretos do ano em PDF:** a aba Download ganhou três linhas: leis ordinárias, leis complementares e decretos
   normativos. Escolha o ano e baixe um arquivo no padrão do Extrato, com número, data e ementa de cada norma e botões

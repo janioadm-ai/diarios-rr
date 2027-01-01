@@ -115,6 +115,29 @@ class AtosSobreMilitares(unittest.TestCase):
                   "Dispõe sobre a realização do Censo Cadastral dos segurados, aposentados e militares da reserva remunerada"):
             self.assertEqual(self.tipo(e), "Decreto regulamentar / normativo", e)
 
+    def test_lei_achada_no_acervo_conta_como_encontrada(self):
+        import externas
+        import numeracao
+        ext = [{"serie": "lei", "numero": n, "ano": 2001, "data_ato": "2001-07-06", "data_publicacao": "2001-07-10", "edicao": "",
+                "pagina": 2, "veiculo": "DOE", "situacao": s, "link": "u", "ficha": "f", "observacao": ""}
+               for n, s in ((291, "no_doe"), (292, "publicacao_nao_informada"))]
+        linhas = [("lei", n, f"2001-07-{n - 280:02d}", f"2001-07-{n - 280:02d}", "1", 1) for n in range(286, 300) if n not in (291, 292)]
+        datas = [f"2001-07-{d:02d}" for d in range(1, 31)]
+        r = numeracao.calcular(linhas + externas.no_acervo(ext), datas, externas=ext)
+        self.assertEqual([x["numero"] for x in r["lacunas"]], [292])
+
+    def test_lei_nao_localizada_avisa_quando_falta_o_diario(self):
+        import externas
+        base = {"serie": "lei", "tipo": "Lei ordinária", "ano": 2010, "data_ato": "2010-01-15", "ementa": "Institui", "edicao": "",
+                "pagina": None, "link": "", "ficha": "f", "observacao": "", "veiculo": "DOE", "situacao": "publicacao_nao_informada"}
+        ext = [{**base, "numero": 1, "data_publicacao": "2010-01-15"}, {**base, "numero": 2, "data_publicacao": "2010-01-18"},
+               {**base, "numero": 3, "data_publicacao": ""}, {**base, "numero": 4, "data_publicacao": "2010-01-15", "veiculo": "Diário da ALE"},
+               {**base, "numero": 5, "data_publicacao": "2010-01-15", "observacao": "Com errata"}, {**base, "numero": 6, "data_publicacao": ""}]
+        ns = {n["numero_base"]: n for n in externas.como_normas(ext, {("lei", 6, 2010)}, ["2010-01-18"])}
+        self.assertEqual({k: n["observacao"] for k, n in ns.items()},
+                         {1: externas.SEM_DIARIO, 2: "", 3: "", 4: "", 5: f"Com errata. {externas.SEM_DIARIO}"})
+        self.assertEqual((ns[1]["url_original"], ns[1]["url_copia"]), ("f", "f"))  # sem o texto integral, sobra a ficha
+
 
 if __name__ == "__main__":
     unittest.main()
@@ -155,14 +178,23 @@ class Gabarito(unittest.TestCase):
 
 
 class PublicacoesExternas(unittest.TestCase):
-    """Leis publicadas fora do DOE (config/publicacoes_externas.csv): o arquivo abre e a conferência as reconhece."""
+    """Leis que a leitura do DOE não trouxe (config/publicacoes_externas.csv): o arquivo abre e a conferência as reconhece."""
 
     def test_arquivo_e_numeracao(self):
         import externas
         import numeracao
         ext = externas.ler()
         self.assertTrue(any(e["numero"] == 2171 and e["veiculo"] == "Diário da ALE" and e["edicao"] == "4408" for e in ext))
-        self.assertTrue(all(e["situacao"] in ("fora_do_doe", "anterior_ao_acervo", "publicacao_nao_informada") for e in ext))
+        for e in ext:  # cada link leva aonde a situação diz: à página do diário ou ao SAPL
+            lei = f"{e['tipo']} {e['numero']}/{e['ano']}"
+            if e["situacao"] == "no_doe":
+                self.assertEqual(e["veiculo"], "DOE", lei)
+                self.assertRegex(e["link"], rf"^https://www\.imprensaoficial\.rr\.gov\.br/_edicoes/\S+\.pdf#page={e['pagina']}$", lei)
+                self.assertGreaterEqual(e["data_publicacao"], e["data_ato"], lei)
+            elif e["situacao"] == "fora_do_doe":
+                self.assertRegex(e["link"], rf"/pdf#page={e['pagina']}$", lei)
+            else:
+                self.assertRegex(e["link"] or e["ficha"], r"^https://sapl\.al\.rr\.leg\.br/", lei)
         chaves = [(e["serie"], e["numero"]) for e in ext]
         self.assertEqual(len(chaves), len(set(chaves)), "lei repetida na planilha de publicações externas")
         # sequência sintética de leis de 2025 com a 2.171 faltando no DOE

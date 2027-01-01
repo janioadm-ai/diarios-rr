@@ -125,6 +125,23 @@ class Ementas(unittest.TestCase):
         self.assertTrue(self.arrumar(cortada[:300] + "…", texto=texto)[0].endswith("…"))
 
 
+class LeiDoEstadoEDoMunicipio(unittest.TestCase):
+    def test_mesmo_numero_e_ano_nao_se_misturam(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            destino = Path(tmp) / "ementario.sqlite"
+            ementario.gravar([norma("Lei ordinária", "281", "2001-02-01", "Estima a receita do Município", esfera="municipal"),
+                              norma("Lei ordinária", "281", "2001-02-10", "Estima a receita do Estado"),
+                              norma("Lei ordinária", "300", "2001-10-18", "Altera a Lei nº 281, de 10 de fevereiro de 2001"),
+                              norma("Lei ordinária", "9", "2001-11-01", "Altera a Lei nº 300, de 18 de outubro de 2001", esfera="municipal")], destino)
+            con = sqlite3.connect(destino)
+            normas = con.execute("SELECT numero_base, esfera, republicacoes FROM normas ORDER BY id").fetchall()
+            ligadas = con.execute("SELECT o.numero_base, d.ementa FROM relacoes r JOIN normas o ON o.id = r.origem "
+                                  "LEFT JOIN normas d ON d.id = r.destino ORDER BY r.origem").fetchall()
+            con.close()
+        self.assertEqual(normas, [(281, "municipal", None), (281, None, None), (300, None, None), (9, "municipal", None)])
+        self.assertEqual(ligadas, [(300, "Estima a receita do Estado"), (9, None)])
+
+
 class NormasDoAno(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -149,6 +166,12 @@ class NormasDoAno(unittest.TestCase):
         self.assertEqual(ementario.faltantes(self.con, catalogo),
                          {"Lei ordinária": {2002: [[9, 90]], 2003: [[11, 0], [13, 130], [14, 0]], 2004: [[16, 160]]},
                           "Lei complementar": {2003: [[1, 1]]}})
+
+    def test_numero_nao_utilizado_nao_falta(self):
+        catalogo = [{"tipo": 2, "numero": "11", "data": "2003-06-01", "id": 11, "ementa": "Não Utilizado."},
+                    {"tipo": 2, "numero": "14", "data": "2004-01-20", "id": 14, "ementa": "Dispõe sobre o bem não utilizado"}]
+        self.assertEqual(ementario.nao_usados(catalogo), {"Lei ordinária": {2003: [11]}})
+        self.assertEqual(ementario.faltantes(self.con, catalogo)["Lei ordinária"], {2003: [[13, 0]], 2004: [[14, 14]]})
 
     def test_sem_catalogo(self):
         self.assertEqual(ementario.catalogo_ale(Path(self.tmp.name) / "nao-existe.json"), [])
