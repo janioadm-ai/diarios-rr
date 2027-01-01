@@ -328,7 +328,7 @@ def _limpar_pagina(t):
 ANTIGO_ATE = "2008"
 # siglas daquele tempo -> órgão que hoje responde pelo assunto (os nomes dos filtros do site)
 SIGLAS_ANTIGAS = {"SECD": "SEED", "SEAD": "SEGAD", "SOSP": "SEINF", "SEOSP": "SEINF", "SEAAB": "SEADI", "SEAPA": "SEADI",
-                  "PROGE": "PGE", "FEMACT": "FEMARH", "IPEM": "IPEM", "TCE": "Tribunal de Contas", "CORREGEPOL": "Polícia Civil",
+                  "GM": "Casa Militar", "PROGE": "PGE", "FEMACT": "FEMARH", "IPEM": "IPEM", "TCE": "Tribunal de Contas", "CORREGEPOL": "Polícia Civil",
                   "CIVIL": "Governadoria / Casa Civil", "DER": "SEINF"}  # DER: extinto em 2002 (Lei nº 332), absorvido pelas Obras
 # quem assina diz o órgão quando o cabeçalho não traz sigla ("O PROCURADOR-GERAL DE JUSTIÇA..., no uso de suas atribuições")
 _SEC = r"SECRETARI[OA] (?:DE ESTADO |ESTADUAL )?(?:D[AEO]S? )?(?:ESTADO D[AE] )?"
@@ -373,6 +373,13 @@ RX_DATA_TORTA = re.compile(r"(?P<d>\d{1,2})\s?[º°o]?\.?\s*(?:d[ec]|D[Ee])?\s*(
                            r"(?P<ano>[12=zZ][\dOoIl€$S=]{2,3})(?!\w)")
 NOME_MES = ["", "JANEIRO", "FEVEREIRO", "MARÇO", "ABRIL", "MAIO", "JUNHO", "JULHO", "AGOSTO", "SETEMBRO", "OUTUBRO",
             "NOVEMBRO", "DEZEMBRO"]
+
+
+def _siglas_tortas(cab):
+    """Siglas do cabeçalho com os enganos mais comuns da leitura: "GABINETE CIVIL", "TCEIRRI", "JOSP/DPAF" (SOSP)."""
+    t = re.sub(r"\bGAB(?:INETE)?\.? ?CIVIL", "GAB/CIVIL", normalizar(cab))
+    t = re.sub(r"\bTCE[^A-Z\d]?[IVU]?R[A-Z]{0,2}\b", "TCE/RR", t)
+    return re.sub(r"(?<=[/\- ])(?!SEINF|SOSP|SEOSP)[A-Z\d]{1,5}/(?:DPA[FP]|DA[FP]F|DPLAF)\b", "SOSP/DPAF", t)
 
 
 def _verbo_de_hoje(ementa):
@@ -1197,7 +1204,7 @@ class Extrator:
             # órgão: sigla no número > (decreto/lei: Governadoria + órgão citado na ementa)
             #        > contratante/signatário no texto > seção do diário
             mapa = {**self.sigla_orgao, **SIGLAS_ANTIGAS} if antigo else self.sigla_orgao
-            siglas = RX_SIGLAS.findall(re.sub(r"\bGAB\.? ?CIVIL", "GAB/CIVIL", normalizar(cab)) if antigo else normalizar(cab))
+            siglas = RX_SIGLAS.findall(_siglas_tortas(cab) if antigo else normalizar(cab))
             orgaos = [mapa[s] for s in siglas if s in mapa]
             # portaria antiga de órgão sem correspondente (ex.: DER): a seção do diário daria o órgão errado
             sem_mapa = antigo and not orgaos and especie in ("PORTARIA", "PORT_CONJ") and any(
