@@ -117,6 +117,15 @@ class OrdemDeLeitura(unittest.TestCase):
         self.assertEqual(linhas[-1], "OTTOMAR DE SOUSA PINTO")
         self.assertEqual(len(linhas), 61)  # as 30 linhas de cada coluna continuam separadas
 
+    def test_editais_em_tres_colunas(self):  # Justiça do Trabalho em três colunas em cima, o resto da página em duas
+        frase = ["Dado", "e", "passado", "na", "Secretaria"]
+        tres = [palavra(f"{t}{lado}{n}", x + 340 * i, 900 + 90 * n, largura=300) for n in range(25)
+                for lado, x in (("a", 250), ("b", 2150), ("c", 4050)) for i, t in enumerate(frase)]
+        duas = [palavra(f"{t}{lado}{n}", x + 520 * i, 3600 + 90 * n, largura=480) for n in range(25)
+                for lado, x in (("e", 250), ("d", 3100)) for i, t in enumerate(frase)]
+        linhas = [x.split()[0] for x in releitura.texto(releitura.montar(tres + duas, 6000, 8400)).split("\n")]
+        self.assertEqual(linhas, [f"Dado{lado}{n}" for lado in "abced" for n in range(25)])
+
     def test_enganos_certos_da_leitura(self):
         def linha(t):
             return releitura.texto([[palavra(p, 0, 0) for p in t.split(" ")]])
@@ -265,6 +274,18 @@ class LeisLocalizadas(unittest.TestCase):
         self.assertEqual(a["cabecalho"], "LEI Nº 334, DE 6 DE JUNHO DE 2002")
         self.assertNotIn("veto", a["texto"])
         self.assertIn("Art. 1º", a["texto"])
+
+    def test_ementa_ilegivel_vale_a_linha_do_numero(self):
+        """DOE de 28/06/2001: "LEI COMPLEMENTAR Nº 040 DE 18 DE Junho D 2001.", com a ementa quase toda ilegível."""
+        pagina = ("LEI COMPLEMENTAR Nº 040 DE 18 DE Junho D 2001.\nde Altera dezembro dopoolsives do I.el Complementar nº eoa, de 30\n"
+                  "O GOVERNADOR DO ESTADO DE RORAIMA, faço saber que a Assembléia aprovou e eu sanciono a seguinte Lei:\n"
+                  "Art. 1º Fica revogado o inciso III do art. 7º do Código Tributário.\n"
+                  "DECRETO Nº 4.312-E DE 26 DE JUNHO DE 2001.\nO GOVERNADOR DO ESTADO DE RORAIMA DECRETA:\nArt. 1º Ficam nomeados os representantes.\n")
+        lei = {"pagina": 1, "tipo": "Lei complementar", "numero": 40, "data_ato": "2001-06-28",
+               "ementa": "Altera dispositivo da Lei Complementar Nº 008, de 30 de dezembro de 1994 e dá outras providências."}
+        lidos = atos.Extrator().extrair_edicao([(1, 1, pagina)], "2001-06-28", localizadas=[lei])
+        self.assertEqual([a["numero"] for a in lidos], ["40", "4.312-E"])
+        self.assertIn("Fica revogado", lidos[0]["texto"])
 
 
 if __name__ == "__main__":

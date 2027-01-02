@@ -629,7 +629,7 @@ def _encaixar(linhas, h, inclinacao):
     return todas
 
 
-def _calha(palavras, larg, alt):
+def _calha(palavras, larg, alt, inclinacao=0.0):
     """Espaço vertical entre as duas colunas: (posição no meio da página, inclinação), ou None se a página não tem colunas."""
     corpo = [w for w in palavras if w[Y] > 0.09 * alt and len(chave(w[TXT])) > 1]
     if len(corpo) < 40:
@@ -644,10 +644,11 @@ def _calha(palavras, larg, alt):
             folga = 0
             if not cruza:
                 folga = (ini[antes] if antes < len(ini) else larg) - (fim[acabou - 1] if acabou else 0)
-            nota_ = (cruza, -folga, abs(s), abs(x - larg / 2), x, s)
+            # página torta entorta as linhas e as colunas do mesmo tanto: espaço "inclinado" em página reta é o de uma tabela
+            nota_ = (cruza + min(1.5, 150 * max(0, abs(s + inclinacao) - 0.005)), -folga, abs(s), abs(x - larg / 2), x, s, cruza)
             if melhor is None or nota_[:4] < melhor[:4]:
                 melhor = nota_
-    cruza, x, s = melhor[0], melhor[4], melhor[5]
+    x, s, cruza = melhor[4:]
     esq = sum(_centro(w)[0] - s * (_centro(w)[1] - alt / 2) < x for w in corpo)
     if min(esq, len(corpo) - esq) < 0.12 * len(corpo) or cruza > max(6, 0.035 * len(corpo)):
         return None
@@ -679,10 +680,49 @@ def _centralizado(linha, n, meio, larguras):
     return None
 
 
+def _tres_colunas(palavras, larg, alt, h, inc):
+    """Trecho em três colunas no meio de uma página de duas (editais da Justiça do Trabalho, de 2001 a 2003). Devolve
+    (o que vem acima, [coluna 1, coluna 2, coluna 3], o que vem abaixo), ou None se a página não tem esse trecho."""
+    passo = 1.5 * h
+    lugar = lambda w: (w[X] + inc * (_centro(w)[1] - alt / 2), _centro(w)[1] - inc * (_centro(w)[0] - larg / 2))  # página desentortada
+    corpo = [(*lugar(w), w[LA]) for w in palavras if w[Y] > 0.09 * alt and len(chave(w[TXT])) > 1]
+    faixas = int(alt / passo) + 2
+    cobre = lambda x: collections.Counter(int(y / passo) for x0, y, la in corpo if x0 + 3 < x < x0 + la - 3)
+    passam = {x: cobre(x) for x in [*range(int(0.28 * larg), int(0.40 * larg), 40), *range(int(0.60 * larg), int(0.72 * larg), 40)]}
+    centro = [cobre(k * larg / 100) for k in (46, 48, 50, 52, 54)]  # em duas colunas, uma dessas linhas passa livre
+    cheia = [all(c[f] for c in centro[1:4]) or sum(bool(c[f]) for c in centro) >= 4 for f in range(faixas)]
+    melhor = (11, None)
+    for a in passam:
+        for b in passam:
+            if not a < 0.5 * larg < b:
+                continue
+            soma, ini = 0, 0
+            for f in range(faixas):
+                n = passam[a][f] + passam[b][f]
+                soma += -min(4, 2 * n) if n else cheia[f]  # assinatura e carimbo passam por cima dos espaços: não encerram o trecho
+                if soma <= 0:
+                    soma, ini = 0, f + 1
+                elif soma > melhor[0]:
+                    melhor = soma, (a, b, ini * passo, (f + 1) * passo)
+    if not melhor[1]:
+        return None
+    a, b, y0, y1 = melhor[1]
+    acima, colunas, abaixo = [], ([], [], []), []
+    for w in palavras:
+        x, y = lugar(w)
+        x += w[LA] / 2
+        (acima if y < y0 else abaixo if y >= y1 else colunas[(x > a) + (x > b)]).append(w)
+    for col in colunas:  # tabela também tem espaços verticais: aqui só vale texto corrido
+        linhas = [ln for ln in _encadear(col, h, inc) if len(ln) > 3 and len(re.sub(r"[\W\d_]", "", "".join(w[TXT] for w in ln))) >= 16]
+        if sum(map(len, linhas)) < 0.6 * len(col) or len(col) < 40:
+            return None
+    return acima, colunas, abaixo
+
+
 RX_TOPO_PAGINA = re.compile(r"DI[ÁA]RIO|OFICIAL|BOA\s?VISTA\s?,|P[ÁA]G", re.I)
 
 
-def montar(palavras, larg, alt):
+def montar(palavras, larg, alt, inc=None):
     """Linhas na ordem de leitura: coluna da esquerda inteira, depois a da direita, faixa por faixa (as faixas são
     separadas pelas linhas que atravessam a página, como títulos)."""
     letras = [w[AL] for w in palavras if len(chave(w[TXT])) > 1]
@@ -690,10 +730,14 @@ def montar(palavras, larg, alt):
         return [[w] for w in palavras]
     h = statistics.median(letras)
     palavras = [w for w in palavras if w[AL] < 3.2 * h or len(chave(w[TXT])) > 2]  # risco de assinatura lido como letra
-    inc = _inclinacao(palavras, h)
+    inc = _inclinacao(palavras, h) if inc is None else inc
     topo = lambda linha: statistics.mean(_centro(w)[1] - inc * _centro(w)[0] for w in linha)
     em_ordem = lambda ps: sorted(_encadear(ps, h, inc), key=topo)
-    calha = _calha(palavras, larg, alt)
+    if tres := _tres_colunas(palavras, larg, alt, h, inc):
+        acima, colunas, abaixo = tres
+        return [*montar(acima, larg, alt, inc), *(sorted(ln, key=lambda w: w[X]) for col in colunas for ln in em_ordem(col)),
+                *montar(abaixo, larg, alt, inc)]
+    calha = _calha(palavras, larg, alt, inc)
     if not calha:
         return [sorted(linha, key=lambda w: w[X]) for linha in em_ordem(palavras)]
     meio = lambda w: calha[0] + calha[1] * (_centro(w)[1] - alt / 2)

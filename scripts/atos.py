@@ -1045,7 +1045,14 @@ def _forcar_localizada(lei, full, ini, fim, cabs):
         nota -= 0.5 * bool(re.search(r"PROJETO DE LEI|VETAR|VETO", normalizar(full[max(ini, p - 160):p])))
         candidatos.append((nota, p, antes))
     if not candidatos:
-        return cabecalho(certos[0].start(), certos[0].start() + len(linha(certos[0]))) if len(certos) == 1 else None
+        if len(certos) == 1:
+            return cabecalho(certos[0].start(), certos[0].start() + len(linha(certos[0])))
+        # ementa ilegível: vale a linha que traz o número, mesmo com a data torta ("LEI COMPLEMENTAR Nº 040 DE 18 DE Junho D 2001.")
+        milhar, resto = divmod(lei["numero"], 1000)
+        rx = (rf"^\W{{0,6}}LEI\s*{'COMPLEMENTAR' if especie == 'LEI_C' else ''}\s*N[^\w\n]{{0,2}}[º°ªo]?[^\w\n]{{0,3}}"
+              + (rf"{milhar}\W?{resto:03d}" if milhar else rf"0*{resto}") + r"\b(?![.,]?\d)[^\n]*")
+        com_numero = list(re.finditer(rx, full[ini:fim], re.M))
+        return cabecalho(ini + com_numero[0].start(), ini + com_numero[0].end()) if len(com_numero) == 1 else None
     _, onde, antes = max(candidatos, key=lambda c: c[0])
     if antes:
         return cabecalho(antes[-1].start(), antes[-1].start() + len(linha(antes[-1])))
