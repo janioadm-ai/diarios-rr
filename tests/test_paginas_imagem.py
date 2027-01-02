@@ -164,6 +164,11 @@ class Texto(unittest.TestCase):
             self.assertEqual(P.serve(texto, False, digital), entra, texto[:60])
             self.assertTrue(P.serve(texto, True, digital))  # página que é toda imagem: entra tudo
 
+    def test_ato_parecido_com_outro_da_pagina_entra(self):
+        ato = ("PORTARIA Nº {} DE 02 DE MARÇO DE 2017. A SECRETÁRIA DE ESTADO, no uso das atribuições do seu cargo, RESOLVE: Art. 1º Tornar público "
+               "o gozo de férias da servidora abaixo relacionada, lotada nesta Secretaria, no mês de fevereiro de 2017.")
+        self.assertTrue(P.serve(ato.format("029"), False, ato.format("028")))
+
     def test_letra_chinesa_nao_entra(self):
         self.assertEqual(P.limpar("LRF, Art. 52, inciso Ⅱ 三 Em Reais\n口\n30 一 Material de consumo"), "LRF, Art. 52, inciso II Em Reais\n30 Material de consumo")
 

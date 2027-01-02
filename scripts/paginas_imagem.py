@@ -271,7 +271,7 @@ def limpar(texto):
     return "\n".join(filter(None, (re.sub(r" {2,}", " ", linha).strip() for linha in texto.split("\n"))))
 
 
-SELO = 12  # menos palavras novas que isto numa página com texto é logotipo, timbre ou assinatura
+SELO = 12  # menos palavras que isto numa página com texto é logotipo, timbre ou assinatura
 CARIMBO = re.compile(r"(?i)assinado\s+eletronicamente")  # assinatura eletrônica do SEI, umas 50 palavras
 # dois anúncios repetidos em 350 páginas de 2008 a 2015: uma colagem de diários antigos ("20 anos documentando a nossa história"),
 # que viraria ato de mentira, e o do site do servidor
@@ -288,8 +288,9 @@ def serve(texto, vazia, digital=""):
     if vazia:
         return total + numeros >= 3
     palavras = lambda t: set(re.findall(r"[^\W_]{2,}", R.sem_acento(t)))
+    timbre = total + numeros < 20 and len(palavras(texto) - palavras(digital)) < SELO
     carimbos = len(CARIMBO.findall(texto))
-    return len(palavras(texto) - palavras(digital)) >= SELO and not (carimbos and len(texto.split()) <= 65 * carimbos)
+    return total + numeros >= SELO and not timbre and not (carimbos and len(texto.split()) <= 65 * carimbos)
 
 
 def faixas(paginas):
