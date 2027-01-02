@@ -365,7 +365,7 @@ RX_SIGLAS_ANTES = re.compile(r"^" + _SIGLA + r"(?:\s?[/\-–]\s?" + _SIGLA + r")
 RX_NAO_SIGLA = re.compile(r"\b(?:ANEXO|ERRATA|EXTRATO|RESUMO|NOVA|PRESENTE|ORDEM|DECRETO|LEI|CONSIDERANDO|RESOLVE|TORNAR|D[AEO]S?|N[AO]S?|PEL[AO]S?|EST[AE]|EM|COM|E|OU)\b")
 RX_SIGLAS_DEPOIS = re.compile(r"^\s?[/\-–. ]\s?(?:(?:INTERNA|NORMATIVA)\s?[/\-– ]\s?)?(?P<s>" + _SIGLA + r"(?:\s?[/\-–]\s?" + _SIGLA + r"){0,4})?"
                               r"\s?[/\-–,]?\s?(?=N\W|N[º°oO0]|\d)")
-RX_N_TORTO = re.compile(r"^\s*[/\-–]?\s*(?:DE\s+)?N\s*[^\w\s]{0,3}\s*(?:[º°o]{1,2}|[OC0€](?=[\s.,]))?[^\w\s]{0,3}\s*(?=\d)", re.I)
+RX_N_TORTO = re.compile(r"^\s*[/\-–]?\s*(?:DE\s+)?N\s*[^\w\s]{0,3}\s*(?:[º°o]{1,2}|[OC0€](?=[\s.,]))?[^\w\s]{0,3}\s*(?:[º°o]\s+)?(?=\d)", re.I)
 RX_ORDINAL_TORTO = re.compile(r"^\s*N\s?(?:[.,]\s?[-–]?|[-–])\s?(?:\d{1,2}|[a-zA-Z])\s+(?=\d{2,4}\b|\d{1,2}\.\d{3}\b)")
 RX_SEM_N = re.compile(r"^\s+(?=\d{1,2}[. ]?\d{0,3}(?:-[A-Z])?\s+(?:de|DE|De)\s*\d{1,2}\s)")
 RX_NUM_ANTIGO = re.compile(r"^\d[\d.,]*(?:\s?[-–]\s?[A-Z](?![A-Za-z]))?(?:\s?/\s?\d{2,4})?")
@@ -471,6 +471,24 @@ RX_TEXTO_NA_LINHA = re.compile(r"\s*[-–—.:,]{1,2}\s*(?=(?:" + re.sub(r"r(?=\
                                + r")\b)|\s+(?=(?:" + _VERBOS_PORTARIA + r")\b)")
 
 
+RX_TIPO_TORTO = re.compile(r"^(?P<antes>[^\n]{0,26}?)(?<![A-Za-zÀ-ú\d])(?P<tipo>[DP][A-ZÀ-Ý\d|!]{5,8})(?=[^A-Za-zÀ-ú\d\n]{0,3}(?:[NMI]\W|[NM][º°oO0]|II?[»>°º]|GAB|[º°]|\d)[^\n]{0,24}?\d)", re.M)
+# começo de linha com a sigla da Casa Civil e do Tribunal de Contas como a leitura as entrega: "Gab.Civil-PORTARIA", ":E/RR/PORTARIA"
+RX_CASA_CIVIL = re.compile(r"^\W{0,3}[Gg]?[Aa][Bb]\.?\s?[Cc][Ii][Vv][Ii][Ll]\s?[-–—/.]?\s?(?=PORTARIA)", re.M)
+RX_TRIBUNAL = re.compile(r"^\W{0,3}(?:T?[CG]?\W?E|TC)\W{1,2}[RP]R\s?[-–—/]\s?(?=PORTARIA)", re.M)
+
+
+def _tipo_torto(m):
+    """"DESRETO Nº 5.284-E", "PORIARIA Nº 2236-P": uma letra errada escondia o ato. Só vale seguida de número."""
+    import difflib
+    lida = normalizar(m["tipo"]).replace("1", "I").replace("0", "O").replace("4", "A").replace("|", "I").replace("!", "I")
+    if lida.startswith(("DECRETA", "DECRETO", "PORTARIA", "PORTUARI")):  # certa, ou com o "N" colado ("PORTARIAN.º 216")
+        return m.group(0)[:m.start("tipo") - m.start()] + (lida if lida in ("DECRETO", "PORTARIA") else m["tipo"])
+    for certa in ("DECRETO", "PORTARIA"):
+        if difflib.SequenceMatcher(None, lida, certa).ratio() >= 0.8:
+            return m["antes"] + certa
+    return m.group(0)
+
+
 def _arrumar_antigo(texto, data_edicao):
     def troca(m):
         antes, tipo, depois = m["antes"].strip(" \t.,:;'\"“”*_|~•·-–/"), m["tipo"], m["depois"]
@@ -512,7 +530,8 @@ def _arrumar_antigo(texto, data_edicao):
                 fim = fim[:corpo.start()] + "\n" + fim[corpo.end():]
             return f"{tipo} Nº {num.group(0).rstrip('.,') if siglas else num.group(0)}{'/' + siglas if siglas else ''}{fim}"
         return _data_por_extenso(f"{tipo} Nº {resto}", data_edicao)
-    return _juntar_data(RX_LINHA_ANTIGA.sub(troca, _juntar_partido(texto)))
+    texto = RX_TRIBUNAL.sub("TCE/RR/", RX_CASA_CIVIL.sub("GAB/CIVIL/", RX_TIPO_TORTO.sub(_tipo_torto, _juntar_partido(texto))))
+    return _juntar_data(RX_LINHA_ANTIGA.sub(troca, texto))
 
 
 def _juntar_partido(texto):
@@ -922,7 +941,26 @@ RX_NAO_CAB_TORTO = R(r"\b(?:QUE|PUBLICAD[OA]S?|REFERENTE|CONFORME|CITAD[OA]S?|AL
                      r"ENTRA\w*|LEGISLATIVO|SUPRA|ACIMA|ABAIXO|NESTA|MUNICIPAL|PRESIDENCIAL|FEDERAL|CONTRARIO|HOMOLOGA\w*)\b")
 RX_PISTA_TORTA = R(r"\bN\b|\bN[O0]\b|GAB|SEA[DO]|\d{2,4}|\bDE\b|^\W*$")
 RX_NUM_TORTO = re.compile(r"^\W{0,3}(?:D[EO]S?\s+)?(?:[NM]\W{0,4}(?:[º°oOe0]\W{0,3})?)?\s*(?P<num>\d{1,2}[.,]\d{3}|\d{2,4}|\d(?=\s?[/–-]))(?![\d%*])(?P<suf>\s?[-–—.]?\s?[EP](?![A-Za-zÀ-ú]))?"
-                          r"(?P<ano>\s?/\s?(?:19|20)?\d\d(?!\d))?(?P<siglas>(?:\s?[-–/ ]\s?[A-Z]{2,12}){0,4})")
+                          r"(?P<ano>\s?/\s?(?:19|20)?\d\d(?!\d))?(?P<siglas>(?:\s?[-–/ ]\s?(?!D[EAO]\b)[A-Z]{2,16}\b){0,4})")
+
+
+# preâmbulo de um ato, com qualquer autoridade: "O GOVERNO DO ESTADO..., no uso de suas atribuições", "O LIQUIDANTE ... RESOLVE"
+RX_PREAMBULO_ANTIGO = R(r"\bUSO D[AEO]S?\b.{0,25}?\bATRIB|\b(?:SECRETARI[OA]|GOVERN\w+|DIRETORA?|PRESIDENTE|CHEFE|COMANDANTE|COORDENADORA?|PREFEIT[OA]|"
+                        r"LIQUIDANTE|REPRESENTANTE|CORREGEDORA?|DEFENSORA?|PROCURADORA?)\b.{0,200}?\b(?:RESOLVE|DECRETA)\b")
+RX_OUTRO_CAB = re.compile(r"^[^\n]{0,28}?(?:DECRETO|PORTARIA|LEI|RESOLUÇÃO|EXTRATO|EDITAL)\b[^\n]{0,20}\d", re.M)
+RX_FRASE_ABERTA = R(r"(?:,|\b(?:[AOE]|[DN][AO]S?|DE|EM|COM|PEL[AO]S?|AS|OS|AOS?|SOBRE|CONFORME|ATRAVES|TERMOS|REFERENTE|CONSIDERANDO|SUPRACITAD[AO]))$")
+
+
+def _tem_corpo(full, ini, fim, numerado):
+    """O texto de um ato começa logo abaixo da linha? (e não é a citação de outro ato no meio de uma frase)"""
+    trecho = full[fim:fim + 340]
+    if RX_CORPO_TORTO.search(re.sub(r"\s+", " ", normalizar(trecho[:300])).strip()):
+        return True
+    antes = normalizar(full[max(0, ini - 120):ini]).strip()
+    if not numerado or RX_FRASE_ABERTA.search(antes) or antes.endswith("ERRATA") or re.search(r"ONDE SE L", normalizar(trecho[:160])):
+        return False
+    outro = RX_OUTRO_CAB.search(trecho, 1)
+    return bool(RX_PREAMBULO_ANTIGO.search(re.sub(r"\s+", " ", normalizar(trecho[:outro.start()] if outro else trecho))))
 
 
 def _cabecalhos_tortos(full, cabs, data_edicao):
@@ -932,15 +970,16 @@ def _cabecalhos_tortos(full, cabs, data_edicao):
     ja, saida = {m.start() for m, _ in cabs}, []
     for m in RX_CAB_TORTO.finditer(full):
         antes, tipo, resto = m["antes"], m["tipo"], m["resto"]
+        extrato = tipo == "PORTARIA" and re.fullmatch(r"\W{0,3}EXTRATO\s+(?:D[AE]\s+)?", antes)  # CODESAIMA, Comunicação Social
+        antes = "" if extrato else antes
         letras = re.sub(r"[^A-Za-zÀ-ú]", "", antes)
         if (m.start() in ja or letras and not letras.isupper() and len(letras) > 6 or len(letras) > 3 and tipo == "DECRETO"
                 or RX_NAO_SIGLA.search(normalizar(antes))):  # sujeira do papel tem até 6 letras; "da", "pela", "desta" é citação
             continue
         plano, fim = normalizar(resto), m.end()
-        if RX_NAO_CAB_TORTO.search(plano) or not RX_PISTA_TORTA.search(plano) or not RX_CORPO_TORTO.search(
-                re.sub(r"\s+", " ", normalizar(full[fim:fim + 300])).strip()):
+        n = None if re.match(r"\W*N\W{0,3}[º°o]?\s?/", resto) else RX_NUM_TORTO.match(resto)  # "Nº /2003": o número faltou
+        if RX_NAO_CAB_TORTO.search(plano) or not RX_PISTA_TORTA.search(plano) or not _tem_corpo(full, m.start(), fim, bool(n)):
             continue
-        n = RX_NUM_TORTO.match(resto)
         if not n and tipo == "DECRETO":  # número carimbado um pouco abaixo da linha: "DECRETO de 02 de abril de 1998." / "Nº 2.796 E"
             baixo = re.match(r"\n\s*(N[\Wº][^\n]{3,60}?)(?=\n|\W*\bO GOVERNADOR)", full[fim:fim + 80])
             n = RX_NUM_TORTO.match(baixo[1]) if baixo else None
@@ -961,20 +1000,29 @@ def _cabecalhos_tortos(full, cabs, data_edicao):
         ano = re.sub(r"\D", "", d["ano"].replace("O", "0").replace("o", "0").replace("I", "1").replace("l", "1")) if d else ""
         if mes and 1 <= int(d["d"]) <= 31 and (len(ano) == 4 and 1988 <= int(ano) <= int(data_edicao[:4])):
             data = f", DE {int(d['d'])} DE {NOME_MES[mes]} DE {ano}"
-        saida.append((_Forcado(m.start(), fim, tipo, f" Nº {numero or '(ilegível)'}{data}"), tipo))
+        saida.append((_Forcado(m.start(), fim, tipo, f" Nº {numero or '(ilegível)'}{' (extrato)' if extrato else ''}{data}"), tipo))
     return saida
 
 
 RX_CAB_NUMERO = re.compile(r"^(?P<tipo>DECRETO|PORTARIA) Nº (?P<num>\d[\d.]*|\(ilegível\))(?P<resto>.*)$", re.S)
 
 
+def _um_algarismo(a, b):
+    """Números que diferem por um algarismo trocado, a mais ou a menos: 2575 e 2875, 413 e 4139, 53722 e 5372."""
+    if len(a) == len(b):
+        return sum(x != y for x, y in zip(a, b)) == 1
+    curto, longo = sorted((a, b), key=len)
+    return len(longo) - len(curto) == 1 and any(longo[:i] + longo[i + 1:] == curto for i in range(len(longo)))
+
+
 def _pela_sequencia(atos):
     """Número ilegível entre dois atos seguidos da mesma série, na mesma edição: entre a Portaria 143 e a 145 está a 144. Número
-    legível só é corrigido em decreto e se um único algarismo destoa (entre o 2.874-E e o 2.876-E, um "2575-E" é o 2.875-E):
+    legível só é corrigido em decreto e se um único algarismo destoa (entre o 2.874-E e o 2.876-E, um "2575-E" é o 2.875-E; entre
+    o 4.138-E e o 4.140-E, um "4.13-E" é o 4.139-E):
     as portarias saem fora de ordem (313, 317, 318...), e trocar o que foi lido estragaria números certos."""
     def serie(a, c):
         if c["tipo"] == "DECRETO":
-            return (re.search(r"^\s?-?\s?([EP])\b", c["resto"]) or [0, ""])[1]
+            return (re.search(r"^[^\w\n]{0,4}([EP])\b", c["resto"]) or [0, ""])[1]
         return a["orgao"], bool(re.match(r"\s?-?\s?P\b", c["resto"]))
 
     cabs = [RX_CAB_NUMERO.match(a["cabecalho"]) if a["especie"] in ("Decretos", "Portarias") else None for a in atos]
@@ -998,8 +1046,7 @@ def _pela_sequencia(atos):
                 if "ilegível" in c["num"]:
                     return a["tipo"] == "DECRETO" or atos[k]["orgao"] in ("", atos[i]["orgao"])
                 lido = re.sub(r"\D", "", c["num"])
-                return (a["tipo"] == "DECRETO" and j - i == 2 and serie(atos[k], c) == serie(atos[i], a) and len(lido) == len(certo)
-                        and sum(x != y for x, y in zip(lido, certo)) == 1)
+                return a["tipo"] == "DECRETO" and j - i == 2 and serie(atos[k], c) == serie(atos[i], a) and _um_algarismo(lido, certo)
             if not errados or not all(map(troca, errados)):
                 break
             for k in errados:
@@ -1010,7 +1057,7 @@ def _pela_sequencia(atos):
                 if "ilegível" in c["num"]:
                     sufixo = f"-{serie(atos[i], a)}" if a["tipo"] == "DECRETO" else (
                         re.match(r"(?:\s?-?\s?P\b)?(?:\s?/\s?\d{2,4}\b)?(?:\s?[-–/]\s?[A-Z]{2,12})*", a["resto"])[0])
-                cab = f"{c['tipo']} Nº {num}{sufixo}{c['resto']}"
+                cab = f"{c['tipo']} Nº {num}{sufixo}{re.sub(r'^[^\w\n]{2,4}(?=[EP]\b)', '-', c['resto'])}"  # "14] -P"
                 numero, numero_base = _numero(cab)
                 atos[k].update(cabecalho=cab[:200], numero=numero, numero_base=numero_base, numero_norm=numero_norm(numero))
                 cabs[k] = RX_CAB_NUMERO.match(cab)

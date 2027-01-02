@@ -245,6 +245,19 @@ class CabecalhosAntigos(unittest.TestCase):
         certos = [c for c, _ in self.ler("1998-06-02", *(d.format(n) for n in ("2.023-E", "2.026-E", "2.025-E", "2.024-E")))]
         self.assertEqual([c.split(" de ")[0] for c in certos], [f"DECRETO Nº 2.0{n}-E" for n in (23, 26, 25, 24)])
 
+    def test_palavra_do_cabecalho_com_letra_errada(self):
+        g = "O GOVERNO DO ESTADO DE RORAIMA, no uso de suas\natribuições legais,\nDECRETA:\nArt. 1º Fica criada a Escola Estadual.\n"
+        p = "O LIQUIDANTE / INVENTARIANTE DO DEPARTAMENTO DE ESTRADAS, no uso de suas\natribuições legais, RESOLVE:\nDesignar a servidora.\n"
+        def um(data, cab, corpo):
+            return [c for c, _ in self.ler(data, "DECRETO Nº 3.604-E DE 07 DE OUTUBRO DE 1999.", cab + "\n" + corpo)][1:]
+        self.assertEqual(um("1999-11-17", "DESRETO Nº 3.605 E Boa Vista - RR, 08 de outubro de 1999.", g), ["DECRETO Nº 3.605-E, DE 8 DE OUTUBRO DE 1999"])
+        self.assertEqual(um("2003-07-22", "PORIARIA Nº 015/2003 GAB/LIQ/INV/DER-RR Em extinção", p), ["PORTARIA Nº 015/2003 - GAB/LIQ/INV/DER"])
+        self.assertEqual(um("1999-09-01", "Gab.Civil-PORTARIA N.º 039/99", p), ["PORTARIA Nº 039/99/GAB/CIVIL"])
+        self.assertEqual(um("2005-02-16", "EXTRATO DA PORTARIA Nº 253/2005. O Diretor Presidente da", p), ["PORTARIA Nº 253/2005 (extrato)"])
+        self.assertEqual(um("2003-06-17", "SEAAB/GAB/PORTARIA Nº /2003.", p.replace("LIQUIDANTE / INVENTARIANTE", "SECRETÁRIO")), ["PORTARIA Nº (ilegível)"])
+        # citação no meio do texto não é cabeçalho
+        self.assertEqual(um("2003-07-22", "Considerando o disposto na\nPORTARIA Nº 015/2003, resolve", p), [])
+
     def test_diario_recente_nao_muda(self):
         pagina = "SEINF/DPAF/PORTARIA Nº 1983/2022\nDesignar o servidor.\n"
         self.assertEqual(atos.Extrator().extrair_edicao([(1, 1, pagina)], "2022-09-01"), [])
