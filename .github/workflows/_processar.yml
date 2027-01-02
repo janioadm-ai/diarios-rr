@@ -28,10 +28,13 @@ jobs:
           python-version: "3.12"
           cache: pip
 
+      - name: Instalar o que o robô usa
+        run: pip install -q -r requirements.txt
+
+      # se falhar, a edição nova entra só com o texto digital, e o robô completa as imagens numa das próximas execuções
       - name: Instalar os leitores de imagem (Tesseract e PP-OCR)
-        run: |
-          pip install -q -r requirements.txt
-          bash scripts/instalar_leitores.sh
+        continue-on-error: true
+        run: bash scripts/instalar_leitores.sh
 
       - name: Recuperar o banco do ano (se já existir)
         run: |

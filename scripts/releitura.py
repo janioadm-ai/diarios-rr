@@ -169,7 +169,7 @@ def leitura_pp(page, dpi=200, recorte=None, giro=0, reforco=False):
     img = np.frombuffer(px.samples, np.uint8).reshape(px.height, px.width, 3)[:, :, ::-1].copy()
     k, fora = 720 / dpi, []
     for n, palavras in enumerate(_pp[reforco](img, return_word_box=True).word_results or ()):
-        for texto, conf, caixa in (p for p in palavras if len(p) == 3):  # sem letra nenhuma, vem um par vazio
+        for texto, conf, caixa in (p for p in palavras if isinstance(p, (list, tuple)) and len(p) == 3):  # sem letra, vem vazio
             xs, ys = [p[0] for p in caixa], [p[1] for p in caixa]
             if texto.strip():
                 fora.append([n, 0, 0, x0 + round(min(xs) * k), y0 + round(min(ys) * k), round((max(xs) - min(xs)) * k),

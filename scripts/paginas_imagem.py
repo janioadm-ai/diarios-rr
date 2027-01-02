@@ -401,12 +401,16 @@ def _reforcar_pagina(tarefa):
 
 
 def reforcar(leituras, pasta, saida):
-    """Passa de novo nas zonas em que as primeiras leituras discordam, com o reconhecedor maior. LEITURAS e SAIDA: imagens-NN.jsonl.xz."""
+    """Passa de novo nas zonas em que as primeiras leituras discordam, com o reconhecedor maior, e relê a página em que alguma
+    leitura falhou. LEITURAS e SAIDA: imagens-NN.jsonl.xz."""
+    import json
     import lzma
     import os
     from multiprocessing import Pool
     with lzma.open(leituras, "rt", encoding="utf-8") as f:
-        tarefas = [(pasta, linha) for linha in f]
+        linhas = list(f)
+    falhas = {(reg["a"], reg["p"]) for reg in map(json.loads, linhas) if "erro" in reg}
+    tarefas = [(pasta, linha) for linha in linhas if "erro" not in json.loads(linha)]
     t0, zonas_ = time.time(), 0
     with Pool(os.cpu_count()) as pool, lzma.open(saida, "wt", encoding="utf-8", preset=6) as f:
         for feitas, (linha, n, _) in enumerate(pool.imap_unordered(_reforcar_pagina, tarefas, chunksize=1), 1):
@@ -414,7 +418,13 @@ def reforcar(leituras, pasta, saida):
             zonas_ += n
             if feitas % 50 == 0:
                 print(f"{feitas} de {len(tarefas)} páginas, {zonas_} zonas reforçadas, {time.time() - t0:.0f} s", flush=True)
-    print(f"Pronto: {len(tarefas)} páginas, {zonas_} zonas reforçadas, {time.time() - t0:.0f} s")
+        outra_vez = [t for lista in pool.imap(_procurar_sem_cair, sorted({Path(pasta) / a for a, _ in falhas}), chunksize=1)
+                     for t in lista if (Path(t[0]).name, t[1]) in falhas]
+        for reg in pool.imap_unordered(ler_pagina, outra_vez, chunksize=1):
+            if "erro" in reg:
+                print(f"::warning::{reg['a']} p. {reg['p']}: {reg['erro']}")
+            f.write(json.dumps(reg, ensure_ascii=False, separators=(",", ":")) + "\n")
+    print(f"Pronto: {len(linhas)} páginas, {zonas_} zonas reforçadas, {len(outra_vez)} de {len(falhas)} páginas relidas, {time.time() - t0:.0f} s")
 
 
 def em_duvida(leituras):
@@ -422,7 +432,7 @@ def em_duvida(leituras):
     import json
     import lzma
     with lzma.open(leituras, "rt", encoding="utf-8") as f:
-        nomes = {reg["a"] for reg in map(json.loads, f) if any(z["ac"] < DUVIDA for z in reg["z"])}
+        nomes = {reg["a"] for reg in map(json.loads, f) if "erro" in reg or any(z["ac"] < DUVIDA for z in reg["z"])}
     print("\n".join(sorted(nomes)))
 
 
