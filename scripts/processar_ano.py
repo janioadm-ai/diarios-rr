@@ -42,7 +42,8 @@ RX_PERIGO = re.compile(r"/S\s*/(?:JavaScript|Launch|SubmitForm|ImportData)\b|/JS
 
 
 DIAS_RECENTES = 10  # dias recentes conferidos pelo endereço padrão, além da lista do mês
-DIAS_IMAGENS = 20   # dias em que uma edição que entrou sem a leitura das imagens ainda é completada
+MUITAS_IMAGENS = 40           # páginas; acima disto a edição entra já, só com o texto digital, e as imagens ficam para a execução seguinte
+IMAGENS_DESDE = "2026-12-31"  # as imagens das edições de antes deste dia foram lidas de uma vez ("Ler páginas com imagem")
 
 
 def log(*a):
@@ -171,13 +172,34 @@ def enviar_release(ano, arquivos):
                         *map(str, arquivos[i:i + 20])], check=True)
 
 
-def completar_recentes(con, classif, sessao, manifesto, pasta, hoje):
-    """Edição que entrou sem a leitura das imagens (o leitor não instalou naquele dia, por exemplo): lê agora.
-    O texto que já está no banco não muda; entra só o que estava na imagem."""
-    desde, mudou = str(hoje - dt.timedelta(days=DIAS_IMAGENS)), 0
+def ler_imagens(pdf, textos):
+    """Emendas, tabelas e listas que a Imprensa Oficial cola na página como imagem: o cabeçalho é texto, o resto não.
+    Devolve (textos, páginas que mudaram, o que anotar no manifesto: quantas mudaram ou "faltam")."""
+    try:
+        tarefas = paginas_imagem.procurar(pdf)
+        if len(tarefas) > MUITAS_IMAGENS:
+            log(f"  {len(tarefas)} páginas com imagem: a edição entra já, só com o texto digital; as imagens, na próxima execução")
+            return textos, [], "faltam"
+        textos, lidas = paginas_imagem.completar(pdf, textos, tarefas)
+    except Exception as e:  # a edição entra assim mesmo, só com o texto digital
+        log(f"  ATENÇÃO: a leitura das imagens falhou ({type(e).__name__}: {e})")
+        return textos, [], "faltam"
+    if lidas:
+        log(f"  {len(lidas)} página(s) com texto lido de imagem: {paginas_imagem.faixas(lidas)[1:]}")
+    return textos, lidas, len(lidas)
+
+
+def completar_imagens(con, classif, sessao, manifesto, pasta, ate):
+    """Edições que entraram sem a leitura das imagens (eram muitas, ou o leitor não instalou naquele dia): lê agora.
+    O texto que já está no banco não muda; entra só o que estava na imagem. ate: hora em que não se começa mais nenhuma."""
+    mudou = 0
     for url, v in sorted(manifesto.items(), key=lambda kv: str(kv[1].get("data", ""))):
-        if v.get("status") != "ok" or "imagens" in v or v.get("tentativas", 0) >= 5 or str(v.get("data", "")) < desde:
+        imagens = v.get("imagens", "faltam" if str(v.get("data", "")) >= IMAGENS_DESDE else 0)
+        if v.get("status") != "ok" or imagens != "faltam" or v.get("tentativas", 0) >= 5:
             continue
+        if time.time() > ate:
+            log("  ainda há edição com imagens por ler: fica para a próxima execução")
+            break
         ed = con.execute("SELECT id, ocr FROM edicoes WHERE url_original=?", (url,)).fetchone()
         destino = pasta / "pdfs" / f"rever-{v['arquivo']}"
         if not ed or not baixar(sessao, url, destino):
@@ -287,7 +309,7 @@ def main():
             pendentes_envio.clear()
 
     # 2) Baixar, ler e indexar cada edição
-    interrompido = False
+    interrompido = faltam = False
     for i, (data, url) in enumerate(novos, 1):
         if (time.time() - inicio) / 60 > args.limite_minutos:
             log("Tempo-limite atingido: salvando progresso. Rode de novo para continuar.")
@@ -323,15 +345,8 @@ def main():
             continue
         textos = [texto_pagina(p) for p in doc]  # ordem de leitura (trata diários em duas colunas)
         doc.close()
-        # emendas, tabelas e listas que a Imprensa Oficial cola na página como imagem: o cabeçalho é texto, o resto não
-        lidas, imagens = [], {}
-        try:
-            textos, lidas = paginas_imagem.completar(destino, textos)
-            imagens = {"imagens": len(lidas)}
-        except Exception as e:  # a edição entra assim mesmo, só com o texto digital; completar_recentes() tenta de novo
-            log(f"  ATENÇÃO: a leitura das imagens falhou ({type(e).__name__}: {e})")
-        if lidas:
-            log(f"  {len(lidas)} página(s) com texto lido de imagem: {paginas_imagem.faixas(lidas)[1:]}")
+        textos, lidas, imagens = ler_imagens(destino, textos)
+        faltam = faltam or imagens == "faltam"
         usou_ocr = paginas_imagem.faixas(lidas)
         sha = hashlib.sha256(destino.read_bytes()).hexdigest()
         url_copia = (f"https://github.com/{repo}/releases/download/acervo-{ano}/{arquivo}"
@@ -354,13 +369,13 @@ def main():
             con.execute("INSERT INTO busca(rowid,texto) VALUES(?,?)", (c.lastrowid, texto))
 
         manifesto[url] = {"status": "ok", "data": str(data), "arquivo": arquivo,
-                          "paginas": len(textos), "ocr": usou_ocr, **imagens}
+                          "paginas": len(textos), "ocr": usou_ocr, "imagens": imagens}
         pendentes_envio.append(destino)
         if len(pendentes_envio) >= 15:
             salvar_e_enviar()
 
-    if not interrompido:
-        completar_recentes(con, classif, sessao, manifesto, pasta, hoje)
+    if not interrompido and not faltam:  # se faltam as de uma edição nova, primeiro ela vai para o site
+        completar_imagens(con, classif, sessao, manifesto, pasta, ate=inicio + 2 * 3600)
     con.execute("INSERT INTO busca(busca) VALUES('optimize')")
     con.commit()
     con.execute("VACUUM")

@@ -335,12 +335,12 @@ def texto_da_pagina(reg, ia=None):
     return encaixar(reg["d"], partes) if partes else reg["d"]
 
 
-def completar(pdf, textos):
+def completar(pdf, textos, tarefas=None):
     """Robô diário: devolve os textos da edição com o que está nas imagens e a lista das páginas que mudaram.
     Se nenhum leitor funcionar (não instalou, por exemplo), avisa com uma exceção, para o robô tentar de novo depois."""
     from multiprocessing import Pool
     import os
-    tarefas = procurar(pdf)
+    tarefas = procurar(pdf) if tarefas is None else tarefas
     if not tarefas:
         return textos, []
     textos, mudaram, lidas, erro = list(textos), [], 0, ""

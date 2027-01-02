@@ -206,7 +206,6 @@ class Edicao(unittest.TestCase):
 
     def test_edicao_que_entrou_sem_as_imagens_e_completada_depois(self):
         sys.modules.setdefault("requests", mock.MagicMock())  # o teste não acessa a internet
-        import datetime as dt
         import processar_ano as robo
         from comum import Classificador, abrir_banco
         leitura = lambda *_: ({"pp200": palavras("AUTORIA: Deputada Angela Aguida\nMETA: reforma do ginásio de esportes"),
@@ -221,18 +220,36 @@ class Edicao(unittest.TestCase):
                 con.execute("INSERT INTO meta(id, edicao_id, pagina, data) VALUES(?, 1, ?, '2026-12-29')", (n, n))
                 con.execute("INSERT INTO conteudo VALUES(?, ?)", (n, t))
                 con.execute("INSERT INTO busca(rowid, texto) VALUES(?, ?)", (n, t))
-            manifesto = {"u": {"status": "ok", "data": "2026-12-29", "arquivo": "DOE_29-12-2026.pdf"},
+            manifesto = {"u": {"status": "ok", "data": "2026-12-29", "arquivo": "DOE_29-12-2026.pdf", "imagens": "faltam"},
                          "velha": {"status": "ok", "data": "2026-11-03", "arquivo": "DOE_03-11-2026.pdf"}}
             baixar = lambda sessao, url, destino: destino.write_bytes(arq.read_bytes())
-            rodar = lambda: robo.completar_recentes(con, Classificador(), None, manifesto, pasta, dt.date(2027, 1, 2))
+            rodar = lambda ate=float("inf"): robo.completar_imagens(con, Classificador(), None, manifesto, pasta, ate)
             with mock.patch("multiprocessing.Pool", self.Aqui), mock.patch.object(P, "ler_zona", leitura), mock.patch.object(robo, "baixar", baixar):
+                self.assertEqual(rodar(ate=0), 0)  # passou da hora: fica para a próxima execução
                 self.assertEqual(rodar(), 1)
                 self.assertEqual(rodar(), 0)  # na segunda vez não há o que fazer
             self.assertEqual(con.execute("SELECT ocr FROM edicoes").fetchone()[0], "p2")
             self.assertEqual(con.execute("SELECT rowid FROM busca WHERE busca MATCH 'ginasio angela'").fetchall(), [(2,)])
-            self.assertIn("imagens", manifesto["u"])
+            self.assertEqual(manifesto["u"]["imagens"], 1)
             self.assertNotIn("imagens", manifesto["velha"])
             con.close()
+
+    def test_robo_nao_atrasa_a_edicao_com_muitas_imagens(self):
+        sys.modules.setdefault("requests", mock.MagicMock())
+        import processar_ano as robo
+        with tempfile.TemporaryDirectory() as pasta:
+            arq = self.pdf(Path(pasta))
+            antes = self.textos(arq)
+            leitura = lambda *_: ({"pp200": palavras("AUTORIA: Comissão Mista\nMETA: atenção básica à saúde"),
+                                   "pp300": palavras("AUTORIA: Comissão Mista\nMETA: atenção básica à saúde")}, 0)
+            with mock.patch("multiprocessing.Pool", self.Aqui), mock.patch.object(P, "ler_zona", leitura), mock.patch.object(robo, "log"):
+                textos, lidas, imagens = robo.ler_imagens(arq, antes)
+                self.assertEqual((lidas, imagens), ([2], 1))
+                self.assertIn("atenção básica à saúde", textos[1])
+                with mock.patch.object(robo, "MUITAS_IMAGENS", 0):
+                    self.assertEqual(robo.ler_imagens(arq, antes), (antes, [], "faltam"))
+                with mock.patch.object(P, "procurar", side_effect=ValueError("PDF com defeito")):
+                    self.assertEqual(robo.ler_imagens(arq, antes), (antes, [], "faltam"))
 
 
 if __name__ == "__main__":
