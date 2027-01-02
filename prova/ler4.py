@@ -6,7 +6,7 @@ LIMITE = [4000]
 exec(fonte)
 f = servidor("modelo.gguf", "olho.gguf", {"glm_ocr": "Text Recognition:", "lighton2": "", "lighton3": ""}[LEITOR])
 with open(SAIDA / f"amostra-{LEITOR}.jsonl", "w") as h:
-    for r in json.load(open("prova/amostra.json")):
+    for r in json.load(open("prova/amostra2.json")):
         pg, _ = recorte({**r, "r": [0, 0, 1, 1]}); t0 = time.time(); q = []
         for x0, y0, x1, y1, dpi, n in r["c"]:
             LIMITE[0] = 120 + 14 * n
