@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS edicoes (
     url_original TEXT UNIQUE,
     url_copia TEXT,
     paginas INTEGER,
-    ocr INTEGER DEFAULT 0,         -- 1 = precisou de leitura por imagem (OCR)
+    ocr INTEGER DEFAULT 0,         -- 1 = edição escaneada; "p12,115-243" = páginas com texto lido de imagem
     bytes INTEGER,
     sha256 TEXT
 );
@@ -107,11 +107,21 @@ def achar_edicao(texto_primeira_pagina: str):
 
 RX_ESPACOS = re.compile(r"[ \t]{2,}")
 RX_ESPACO_FIM = re.compile(r"[ \t]+\n")
+LIGADURAS = str.maketrans({"ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl"})  # quem procura "oficial" não acharia "oﬁcial"
 
 
 def compactar(texto: str) -> str:
-    """Tira espaços de alinhamento do layout (o texto fica ~30% menor; a busca não muda)."""
-    return RX_ESPACOS.sub(" ", RX_ESPACO_FIM.sub("\n", texto)).strip()
+    """Tira espaços de alinhamento do layout (o texto fica ~30% menor; a busca não muda) e separa as letras coladas."""
+    return RX_ESPACOS.sub(" ", RX_ESPACO_FIM.sub("\n", texto.translate(LIGADURAS))).strip()
+
+
+def tirar_selo(page):
+    """O selo "IMPRENSA OFICIAL 1944" do rodapé, de 2024 em diante, cai por cima das últimas linhas da página, e o texto saía
+    misturado: "DecretoIMPRENSAnº". Apaga o selo na cópia aberta do PDF; o arquivo não muda."""
+    com_a_fonte = {f[6] for f in page.get_fonts(full=True) if "UnitSlabPro" in f[3]}  # f[6] = o desenho em que a fonte aparece
+    for desenho, _, _, caixa in page.get_xobjects():
+        if desenho in com_a_fonte and caixa[3] - caixa[1] < 120:  # a capa e o expediente usam a mesma fonte, mas são da página inteira
+            page.parent.update_stream(desenho, b" ")
 
 
 def texto_pagina(page) -> str:
@@ -122,6 +132,7 @@ def texto_pagina(page) -> str:
     lê-se a esquerda inteira e depois a direita, faixa por faixa (faixas separadas pelos blocos que
     ocupam a largura toda, como títulos e tabelas). Páginas de coluna única seguem a leitura normal.
     """
+    tirar_selo(page)
     W = page.rect.width
     blocos = [b for b in page.get_text("blocks") if b[6] == 0 and b[4].strip()]
     if blocos:

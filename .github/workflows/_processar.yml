@@ -1,4 +1,4 @@
-# Bloco reutilizável: processa UM ano (baixa, faz OCR, indexa e guarda no release acervo-AAAA).
+# Bloco reutilizável: processa UM ano (baixa, lê o texto e as imagens, indexa e guarda no release acervo-AAAA).
 # Não precisa rodar este arquivo diretamente: os fluxos "Atualização diária" e "Montar acervo" o chamam.
 name: _processar-ano
 
@@ -28,16 +28,18 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - name: Instalar OCR (Tesseract em português)
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q tesseract-ocr tesseract-ocr-por ghostscript
-          pip install -q -r requirements.txt
+      - name: Instalar o que o robô usa
+        run: pip install -q -r requirements.txt
+
+      # se falhar, a edição nova entra só com o texto digital, e o robô completa as imagens numa das próximas execuções
+      - name: Instalar os leitores de imagem (Tesseract e PP-OCR)
+        continue-on-error: true
+        run: bash scripts/instalar_leitores.sh
 
       - name: Recuperar o banco do ano (se já existir)
         run: |
           mkdir -p trabalho/$ANO
           gh release download acervo-$ANO -p "doe-$ANO.sqlite" -p "manifesto-$ANO.json" -D trabalho/$ANO || echo "Ano novo: começando do zero."
 
-      - name: Coletar, ler (OCR) e indexar
+      - name: Coletar, ler e indexar
         run: python scripts/processar_ano.py $ANO --enviar --limite-minutos 320

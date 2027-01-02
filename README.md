@@ -1,6 +1,6 @@
 # Consulte o DOE · Consulta rápida de atos oficiais (Diário Oficial de Roraima)
 
-> **Autoria:** criado por Márcio Jânio Campos de Azevedo, servidor público do Estado de Roraima desde 2002 e Administrador desde 2008 ([site](https://sites.google.com/view/marcioazevedo/in%C3%ADcio)).
+> **Autoria:** criado por Márcio Jânio Campos de Azevedo, servidor público do Estado de Roraima desde 2002 e Administrador desde 2008 ([site](https://www.marcioazevedo.com.br/)).
 > Estruturação técnica e desenvolvimento com apoio do Claude (IA da Anthropic), a partir das especificações do autor.
 > **Fonte oficial:** [Imprensa Oficial do Estado de Roraima](https://www.imprensaoficial.rr.gov.br/). Ferramenta independente, sem vínculo com a Imprensa Oficial.
 
@@ -110,8 +110,9 @@ Edite `config/classificacao.json` direto no GitHub (ícone de lápis). Cada rót
   - `DOE_dd-mm-aaaa.pdf`: cada edição. Se houver duas no mesmo dia: `DOE_dd-mm-aaaa_2.pdf`.
   - `Diarios-AAAA.pdf`: o ano inteiro num PDF, com o sumário lateral "DOE dd/mm/aaaa - Ed. nº". Anos acima de ~1,8 GB são divididos em `vol1`, `vol2`, porque o GitHub aceita até 2 GB por arquivo.
   - `doe-AAAA.sqlite`: o banco de dados do ano. Abre no programa gratuito *DB Browser for SQLite*, se quiser explorar.
-  - `textos-relidos-AAAA.jsonl.xz` (só de 1998 a 2007): o texto das páginas escaneadas lido outra vez em 01/01/2027. Já está
-    dentro do banco; a cópia serve para refazê-lo sem ler tudo de novo.
+  - `textos-relidos-AAAA.jsonl.xz`: o texto lido de imagem em janeiro de 2027. De 1998 a 2007, o das páginas escaneadas; de 2008
+    a 2026, o das tabelas, listas e anexos que o diário publica como figura. Já está dentro do banco; a cópia serve para
+    refazê-lo sem ler tudo de novo.
 - O PDF anual é gerado todo dia 2 de cada mês. Também dá para gerar na hora: **Actions > Consolidar PDF anual**.
 
 > Nomes de arquivo não aceitam `/`, por isso a data no nome usa hífen (`27-03-2019`). Dentro do PDF anual, o sumário usa `27/03/2019`.
@@ -134,8 +135,12 @@ banco de cada ano. Três peças cuidam disso:
 - Se o site oficial mudar o endereço dos arquivos, o coletor tenta um plano B automático (testa `doe-AAAAMMDD.pdf` dia a dia). Mesmo assim, pode precisar de ajuste.
 - Meses sem diário no site oficial simplesmente ficam vazios no acervo.
 - Até 2005, quase todo o diário é página escaneada. O texto vem da combinação de cinco leituras de cada página
-  (`scripts/releitura.py`). De 1998 a 2002, os anos piores, uns 94% das palavras saem certas, contra 84% da leitura original; o
-  resto depende do papel. Quando o número do ato não dá para ler, o título mostra "(ilegível)".
+  (`scripts/releitura.py`). De 1998 a 2002, os anos piores, 80 de cada 100 palavras saem iguais às do papel; no texto que vem
+  no PDF oficial, são 52 (conferência a olho de 1,7 mil palavras de 1999, 2000 e 2002). Quando o número do ato não dá para
+  ler, o título mostra "(ilegível)".
+- De 2008 em diante, parte do diário é figura colada na página: tabelas, listas, anexos, emendas. O robô lê essas figuras
+  (`scripts/paginas_imagem.py`), e a etiqueta **OCR** aparece só nas páginas em que isso aconteceu. Nomes e números podem sair
+  errados, e figura de pouca nitidez pode ficar sem texto.
 
 ## Testes do extrator
 

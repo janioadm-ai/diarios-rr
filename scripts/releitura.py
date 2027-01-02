@@ -50,12 +50,14 @@ _vocabulario = None
 
 
 def _ler_vocabulario():
-    """Linhas do arquivo: "secretaria" (palavra que existe nos diários digitais) ou "dasilva=da silva" (duas palavras coladas)."""
+    """Linhas do arquivo: "secretaria" (palavra que existe nos diários digitais), "dasilva=da silva" (duas palavras coladas) ou
+    "familias>famílias" (palavra que nos diários digitais leva acento em 97% das vezes ou mais; MAIÚSCULAS à parte)."""
     global _vocabulario
     if _vocabulario is None:
         linhas = lzma.decompress(VOCABULARIO.read_bytes()).decode().split("\n")
-        _vocabulario = (frozenset(w for w in linhas if "=" not in w),
-                        {w: par.index(" ") for w, _, par in (x.partition("=") for x in linhas if "=" in x)})
+        _vocabulario = (frozenset(w for w in linhas if "=" not in w and ">" not in w),
+                        {w: par.index(" ") for w, _, par in (x.partition("=") for x in linhas if "=" in x)},
+                        {w: certa for w, _, certa in (x.partition(">") for x in linhas if ">" in x)})
     return _vocabulario
 
 
@@ -68,6 +70,22 @@ def descolar(palavra):
     m = re.fullmatch(r"(\W*)([^\W\d_]{6,})(\W*)", palavra)
     onde = m and _ler_vocabulario()[1].get(sem_acento(m[2]))
     return f"{m[1]}{m[2][:onde]} {m[2][onde:]}{m[3]}" if onde else palavra
+
+
+def acentuar(texto):
+    """"familias" e "famílìas" -> "famílias": só palavra que, sem acento, praticamente não existe. Nome de pessoa ("Antonio",
+    "Antônio") e palavra que muda de sentido ("secretaria", "secretária") ficam como foram lidos."""
+    mapa = _ler_vocabulario()[2]
+
+    def troca(m):
+        w = m[0]
+        nua = "".join(c for c in unicodedata.normalize("NFD", w) if unicodedata.category(c) != "Mn")
+        certa = mapa.get(nua) or mapa.get(nua.lower())
+        if not certa or w.isupper() and nua not in mapa:
+            return w
+        return certa[0].upper() + certa[1:] if w[0].isupper() and not certa.isupper() else certa
+
+    return re.sub(r"(?<![\w@/.-])[^\W\d_]{3,}(?![\w@/]|[.-]\w)", troca, texto)  # endereço de site e de e-mail fica como está
 
 
 def conhecida(palavra):
@@ -110,8 +128,16 @@ def leitura_antiga(page):
              50, w[4]] for w in page.get_text("words")]
 
 
-def leitura_tesseract(page, dpi, modelo):
-    png = page.get_pixmap(dpi=dpi, colorspace=fitz().csGRAY).tobytes("png")
+def _desenhar(page, dpi, cor, recorte=None, giro=0):
+    """Imagem da página (ou de um recorte dela) e a posição do canto. Recorte girado tem posição própria, a partir de zero."""
+    matriz = fitz().Matrix(dpi / 72, dpi / 72).prerotate(giro)
+    px = page.get_pixmap(matrix=matriz, colorspace=cor, clip=recorte)
+    return px, *((round(recorte.x0 * 10), round(recorte.y0 * 10)) if recorte and not giro else (0, 0))
+
+
+def leitura_tesseract(page, dpi, modelo, recorte=None, giro=0):
+    px, x0, y0 = _desenhar(page, dpi, fitz().csGRAY, recorte, giro)
+    png = px.tobytes("png")
     pasta = ["--tessdata-dir", str(MODELO_PRECISO)] if modelo == "preciso" else []
     r = subprocess.run(["tesseract", "-", "-", *pasta, "-l", "por", "--psm", "1", "--dpi", str(dpi), "tsv"],
                        input=png, capture_output=True, env={**os.environ, "OMP_THREAD_LIMIT": "1"}, check=True)
@@ -120,31 +146,34 @@ def leitura_tesseract(page, dpi, modelo):
         c = linha.split("\t")
         if len(c) >= 12 and c[0] == "5" and c[11].strip():
             x, y, la, al = (round(int(v) * k) for v in c[6:10])
-            fora.append([int(c[2]), int(c[3]), int(c[4]), x, y, la, al, round(float(c[10])), c[11].strip()])
+            fora.append([int(c[2]), int(c[3]), int(c[4]), x0 + x, y0 + y, la, al, round(float(c[10])), c[11].strip()])
     return fora
 
 
-_pp = None
+_pp = {}
 
 
-def leitura_pp(page, dpi=200):
-    global _pp
+def leitura_pp(page, dpi=200, recorte=None, giro=0, reforco=False):
+    """PP-OCRv6 (RapidOCR). Sem os dois limites de fábrica, que cortam página densa: mil linhas por página e 2000 pontos de lado.
+    reforco: usa o reconhecedor maior, dez vezes mais lento, que erra bem menos em imagem ruim."""
     import numpy as np
-    if _pp is None:
+    if reforco not in _pp:
         import logging
         logging.disable(logging.INFO)
-        from rapidocr import RapidOCR
-        _pp = RapidOCR(params={"EngineConfig.onnxruntime.intra_op_num_threads": 1,
+        from rapidocr import ModelType, RapidOCR
+        _pp[reforco] = RapidOCR(params={"EngineConfig.onnxruntime.intra_op_num_threads": 1,
                                "EngineConfig.onnxruntime.inter_op_num_threads": 1,
-                               "Global.use_cls": False, "Global.text_score": 0.3})
-    px = page.get_pixmap(dpi=dpi, colorspace=fitz().csRGB)
+                               "Global.use_cls": False, "Global.text_score": 0.3,
+                               "Global.max_side_len": 7000, "Det.max_candidates": 8000,
+                               "Rec.model_type": ModelType.MEDIUM if reforco else ModelType.SMALL})
+    px, x0, y0 = _desenhar(page, dpi, fitz().csRGB, recorte, giro)
     img = np.frombuffer(px.samples, np.uint8).reshape(px.height, px.width, 3)[:, :, ::-1].copy()
     k, fora = 720 / dpi, []
-    for n, palavras in enumerate(_pp(img, return_word_box=True).word_results or ()):
-        for texto, conf, caixa in palavras:
+    for n, palavras in enumerate(_pp[reforco](img, return_word_box=True).word_results or ()):
+        for texto, conf, caixa in (p for p in palavras if isinstance(p, (list, tuple)) and len(p) == 3):  # sem letra, vem vazio
             xs, ys = [p[0] for p in caixa], [p[1] for p in caixa]
             if texto.strip():
-                fora.append([n, 0, 0, round(min(xs) * k), round(min(ys) * k), round((max(xs) - min(xs)) * k),
+                fora.append([n, 0, 0, x0 + round(min(xs) * k), y0 + round(min(ys) * k), round((max(xs) - min(xs)) * k),
                              round((max(ys) - min(ys)) * k), round(float(conf) * 100), texto.strip()])
     return fora
 
@@ -206,6 +235,11 @@ def ler(ano, parte, pasta):
 PARTIDA = {"t230": 1.0, "b300": 0.985, "t200": 0.985, "pp": 0.96}              # preferência para ser a leitura de partida
 VOTO = {"t230": 1.0, "b300": 1.0, "t200": 1.0, "pp": 0.9, "antiga": 0.55}      # peso na escolha da palavra
 GRAFIA = {"t230": 1.0, "b300": 1.05, "t200": 0.95, "pp": 0.55, "antiga": 0.5}  # peso na escolha de acento e pontuação
+# imagem colada em diário digital (scripts/paginas_imagem.py): o PP-OCR lê em várias resoluções e manda; o Tesseract ("z...")
+# erra muito em tabela e imagem de pouca nitidez, mas acentua melhor
+PARTIDA.update({"m200": 1.05, "pp200": 1.0, "pp150": 0.9, "pp300": 0.9, "pp250": 0.9, "pp100": 0.9, "pp400": 0.9})
+VOTO.update({"m200": 1.0, "pp200": 1.0, "pp150": 1.0, "pp300": 1.0, "pp250": 1.0, "pp100": 1.0, "pp400": 1.0, "z230": 0.5, "z300": 0.5})
+GRAFIA.update({"m200": 0.6, "pp200": 0.6, "pp150": 0.6, "pp300": 0.6, "pp250": 0.6, "pp100": 0.6, "pp400": 0.6, "z230": 1.0, "z300": 1.05})
 MARGEM = 0.35  # vantagem mínima para trocar a palavra da leitura de partida
 
 
@@ -509,7 +543,7 @@ def _ruido(w, grades):
 def _acrescentar(res, leituras, grades, partida):
     """Palavras que a leitura de partida não viu e outra viu: entram se outra leitura confirma ou se são palavra certa."""
     grade = Grade(res)
-    for nome in ("b300", "t230", "t200", "pp", "antiga"):
+    for nome in ("b300", "t230", "t200", "pp", "m200", "pp200", "pp300", "pp150", "pp250", "pp400", "pp100", "z300", "z230", "antiga"):
         if nome == partida or nome not in leituras:
             continue
         linhas = collections.defaultdict(list)
@@ -722,9 +756,9 @@ def _tres_colunas(palavras, larg, alt, h, inc):
 RX_TOPO_PAGINA = re.compile(r"DI[ÁA]RIO|OFICIAL|BOA\s?VISTA\s?,|P[ÁA]G", re.I)
 
 
-def montar(palavras, larg, alt, inc=None):
+def montar(palavras, larg, alt, inc=None, colunas=True):
     """Linhas na ordem de leitura: coluna da esquerda inteira, depois a da direita, faixa por faixa (as faixas são
-    separadas pelas linhas que atravessam a página, como títulos)."""
+    separadas pelas linhas que atravessam a página, como títulos). colunas=False: lê de fora a fora (tabela)."""
     letras = [w[AL] for w in palavras if len(chave(w[TXT])) > 1]
     if not letras:
         return [[w] for w in palavras]
@@ -733,11 +767,11 @@ def montar(palavras, larg, alt, inc=None):
     inc = _inclinacao(palavras, h) if inc is None else inc
     topo = lambda linha: statistics.mean(_centro(w)[1] - inc * _centro(w)[0] for w in linha)
     em_ordem = lambda ps: sorted(_encadear(ps, h, inc), key=topo)
-    if tres := _tres_colunas(palavras, larg, alt, h, inc):
+    if colunas and (tres := _tres_colunas(palavras, larg, alt, h, inc)):
         acima, colunas, abaixo = tres
         return [*montar(acima, larg, alt, inc), *(sorted(ln, key=lambda w: w[X]) for col in colunas for ln in em_ordem(col)),
                 *montar(abaixo, larg, alt, inc)]
-    calha = _calha(palavras, larg, alt, inc)
+    calha = _calha(palavras, larg, alt, inc) if colunas else None
     if not calha:
         return [sorted(linha, key=lambda w: w[X]) for linha in em_ordem(palavras)]
     meio = lambda w: calha[0] + calha[1] * (_centro(w)[1] - alt / 2)
@@ -837,8 +871,21 @@ def pontos(t):
     return boas - 0.5 * (total - boas)
 
 
+def contem(novo, atual):
+    """Todas as linhas do texto atual estão no novo, na mesma ordem?"""
+    fim = 0
+    for linha in atual.split("\n"):
+        fim = novo.find(linha, fim)
+        if fim < 0:
+            return False
+        fim += len(linha)
+    return True
+
+
 def texto_final(tipo, atual, novo):
     """O texto que fica: o novo só entra se for melhor que o atual."""
+    if tipo == "imagem":  # diário digital (scripts/paginas_imagem.py): o texto de hoje, inteiro, com o das imagens no meio
+        return novo if novo != atual and contem(novo, atual) else atual
     if tipo == "com_imagem":
         return atual if qualidade(novo)[1] < 5 or novo in atual else f"{atual}\n{novo}"
     vantagem = 1.1 if tipo == "digital_ruim" else 1.0
@@ -849,39 +896,53 @@ def aplicar(banco, textos):
     """Troca o texto das páginas relidas no banco do ano, refaz os filtros e a busca. Grava BANCO.mudou com o nº de páginas."""
     import sqlite3
     sys.path.insert(0, str(Path(__file__).parent))
-    from comum import Classificador
+    from comum import LIGADURAS, Classificador
+    from paginas_imagem import encaixar, faixas, paginas_de
     con, cl = sqlite3.connect(banco), Classificador()
-    mudou, ficou, sem, editadas = 0, 0, 0, set()
+    mudou, ficou, sem, editadas, com_imagem = 0, 0, 0, set(), collections.defaultdict(set)
+    coladas = con.execute("SELECT id, texto FROM conteudo WHERE texto GLOB ?", (f"*[{''.join(map(chr, LIGADURAS))}]*",)).fetchall()
+    con.executemany("UPDATE conteudo SET texto = ? WHERE id = ?", [(t.translate(LIGADURAS), i) for i, t in coladas])
     with lzma.open(textos, "rt", encoding="utf-8") as f:
         for reg in map(json.loads, f):
-            achado = con.execute("SELECT c.id, c.texto, m.edicao_id FROM edicoes e JOIN meta m ON m.edicao_id = e.id "
+            achado = con.execute("SELECT c.id, c.texto, m.edicao_id, e.ocr FROM edicoes e JOIN meta m ON m.edicao_id = e.id "
                                  "JOIN conteudo c ON c.id = m.id WHERE e.arquivo = ? AND m.pagina = ?", (reg["a"], reg["p"])).fetchone()
             if not achado:
                 sem += 1
                 continue
-            ident, atual, edicao = achado
+            ident, atual, edicao, ocr = achado
             if reg["t"] == "escaneada":
                 editadas.add(edicao)
-            novo = texto_final(reg["t"], atual or "", reg["texto"])
+            if reg["t"] == "imagem":  # imagem colada num diário digital (scripts/paginas_imagem.py): o texto de hoje não muda nem uma
+                # letra, e o das imagens entra no lugar delas. Página já feita, ou lida inteira pelo OCR antigo, fica como está.
+                feita = reg["p"] in paginas_de(ocr) or qualidade(atual or "")[0] > reg["antes"][0] + 20
+                novo = atual if feita else encaixar(atual or "", [([a.translate(LIGADURAS) for a in ancoras], t) for ancoras, t in reg["partes"]])
+            else:
+                novo = texto_final(reg["t"], atual or "", reg["texto"].translate(LIGADURAS))
             if novo == atual:
                 ficou += 1
                 continue
             mudou += 1
+            if reg["t"] == "imagem":
+                com_imagem[edicao].add(reg["p"])
             con.execute("UPDATE conteudo SET texto = ? WHERE id = ?", (novo, ident))
             t = cl.classificar(novo)
             con.execute("UPDATE meta SET orgaos=?, areas=?, categorias=?, tipos=? WHERE id=?",
                         (t["orgaos"], t["areas"], t["categorias"], t["tipos"], ident))
     # o site avisa que o texto dessas edições foi lido de imagem e pode ter pequenos erros
     marcadas = con.executemany("UPDATE edicoes SET ocr = 1 WHERE id = ? AND ocr <> 1", [(e,) for e in editadas]).rowcount
+    for e, paginas in com_imagem.items():  # edição digital: o aviso vale só para as páginas que tinham imagem
+        con.execute("UPDATE edicoes SET ocr = ? WHERE id = ? AND ocr <> 1",
+                    (faixas(paginas | paginas_de(con.execute("SELECT ocr FROM edicoes WHERE id = ?", (e,)).fetchone()[0])), e))
     con.commit()
-    if mudou or marcadas > 0:
+    if mudou or marcadas > 0 or coladas:
         con.execute("INSERT INTO busca(busca) VALUES('rebuild')")
         con.execute("INSERT INTO busca(busca) VALUES('optimize')")
         con.commit()
         con.execute("VACUUM")
     con.close()
-    print(f"{Path(banco).name}: {mudou} página(s) com texto novo, {ficou} com o texto que já estava, {sem} fora do banco")
-    Path(f"{banco}.mudou").write_text(str(mudou + max(marcadas, 0)))
+    print(f"{Path(banco).name}: {mudou} página(s) com texto novo, {ficou} com o texto que já estava, {sem} fora do banco, "
+          f"{len(coladas)} com letra colada separada")
+    Path(f"{banco}.mudou").write_text(str(mudou + max(marcadas, 0) + len(coladas)))
 
 
 if __name__ == "__main__":

@@ -148,7 +148,7 @@ def main():
         con = sqlite3.connect(banco)
         ed, pg, d1, d2, ocr = con.execute(
             "SELECT COUNT(*), COALESCE(SUM(paginas),0), MIN(data), MAX(data), "
-            "COALESCE(SUM(ocr),0) FROM edicoes").fetchone()
+            "COALESCE(SUM(ocr NOT IN (0, '')),0) FROM edicoes").fetchone()
         # número da edição mais recente (o site mostra "Atualizado até o DOE nº ...")
         ult = con.execute("SELECT edicao FROM edicoes WHERE data = (SELECT MAX(data) FROM edicoes) "
                           "ORDER BY id DESC LIMIT 1").fetchone()

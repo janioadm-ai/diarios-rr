@@ -1,10 +1,13 @@
-# Releitura das páginas escaneadas de 1998 a 2007 (ver scripts/releitura.py).
+# Textos lidos de imagem: as páginas escaneadas de 1998 a 2007 (ver scripts/releitura.py) e as imagens coladas nos diários
+# digitais, de 2008 em diante (ver scripts/paginas_imagem.py; quem lê essas é o "Ler páginas com imagem").
 #
-# Roda sozinho UMA vez, quando config/releitura.json entra na versão principal: troca o texto das páginas nos bancos dos
-# dez anos e publica o site. Rodar de novo não muda nada (o texto novo só entra se for melhor que o que está lá).
+# Roda sozinho quando config/releitura.json muda na versão principal: troca o texto das páginas nos bancos dos anos da lista
+# "aplicar" e publica o site. Rodar de novo não muda nada (o texto novo só entra se for melhor que o que está lá).
+# Nos anos da lista "reextrair", antes disso tira de novo o texto digital dos PDFs guardados (scripts/reextrair_ano.py).
 #
-# Para ler tudo outra vez (só se um dia houver um leitor melhor): Actions > Reler páginas escaneadas > Run workflow, etapa
-# "ler". Leva umas 4 horas e não toca no site: grava os textos no ramo de dados "releitura-dados", para conferência.
+# Para ler as escaneadas outra vez (só se um dia houver um leitor melhor): Actions > Reler páginas escaneadas > Run workflow,
+# etapa "ler". Leva umas 4 horas e não toca no site: grava os textos no ramo "releitura-dados", para conferência. Depois é só
+# pôr os anos em "aplicar".
 name: Reler páginas escaneadas
 
 on:
@@ -31,6 +34,8 @@ jobs:
     outputs:
       partes: ${{ steps.calc.outputs.partes }}
       anos: ${{ steps.calc.outputs.anos }}
+      aplicar: ${{ steps.calc.outputs.aplicar }}
+      reextrair: ${{ steps.calc.outputs.reextrair }}
       leituras_de: ${{ steps.calc.outputs.leituras_de }}
     steps:
       - uses: actions/checkout@v4
@@ -41,6 +46,8 @@ jobs:
           c = json.load(open("config/releitura.json"))
           print("partes=" + json.dumps([{"ano": a, "parte": p, "partes": n} for a, n in c["anos"].items() for p in range(1, n + 1)]))
           print("anos=" + json.dumps(list(c["anos"])))
+          print("aplicar=" + json.dumps(c["aplicar"]))
+          print("reextrair=" + json.dumps(c["reextrair"]))
           print("leituras_de=" + str(c["leituras_de"]))
           PY
 
@@ -50,12 +57,12 @@ jobs:
     if: github.event_name == 'push' || inputs.etapa == 'aplicar'
     name: Aplicar ${{ matrix.ano }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       max-parallel: 5
       matrix:
-        ano: ${{ fromJson(needs.partes.outputs.anos) }}
+        ano: ${{ fromJson(needs.partes.outputs.aplicar) }}
     concurrency:  # a mesma trava das outras rotinas que mexem no banco do ano
       group: ano-${{ matrix.ano }}
       cancel-in-progress: false
@@ -67,20 +74,30 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Buscar o banco e os textos relidos do ano
+      - name: Buscar o banco e os textos lidos do ano
         run: |
           mkdir -p trabalho
           gh release download "acervo-$ANO" -p "doe-$ANO.sqlite" -D trabalho
-          if git fetch -q --depth=1 origin releitura-dados && git cat-file -e "FETCH_HEAD:textos/textos-$ANO.jsonl.xz" 2>/dev/null; then
-            git show "FETCH_HEAD:textos/textos-$ANO.jsonl.xz" > "trabalho/textos-relidos-$ANO.jsonl.xz"
-          else
-            gh release download "acervo-$ANO" -p "textos-relidos-$ANO.jsonl.xz" -D trabalho
-          fi
+          for ramo in releitura-dados imagens-dados; do
+            if git fetch -q --depth=1 origin "$ramo" && git cat-file -e "FETCH_HEAD:textos/textos-$ANO.jsonl.xz" 2>/dev/null; then
+              git show "FETCH_HEAD:textos/textos-$ANO.jsonl.xz" > "trabalho/textos-relidos-$ANO.jsonl.xz"
+            fi
+          done
+          # ramo de dados já apagado: a cópia guardada no acervo
+          [ -s "trabalho/textos-relidos-$ANO.jsonl.xz" ] || gh release download "acervo-$ANO" -p "textos-relidos-$ANO.jsonl.xz" -D trabalho
+      - name: Tirar de novo o texto digital dos PDFs
+        if: contains(fromJson(needs.partes.outputs.reextrair), matrix.ano)
+        run: |
+          pip install -q -r requirements.txt
+          gh release download "acervo-$ANO" -p "DOE_*.pdf" -D trabalho/pdfs
+          python scripts/reextrair_ano.py "trabalho/doe-$ANO.sqlite" trabalho/pdfs
+          mv "trabalho/doe-$ANO.sqlite.mudou" trabalho/relidas
       - name: Trocar o texto
         run: python scripts/releitura.py aplicar "trabalho/doe-$ANO.sqlite" "trabalho/textos-relidos-$ANO.jsonl.xz"
       - name: Guardar no acervo (se mudou)
         run: |
-          [ "$(cat "trabalho/doe-$ANO.sqlite.mudou")" != "0" ] || { echo "Nada mudou."; exit 0; }
+          touch trabalho/relidas
+          [ "$(cat "trabalho/doe-$ANO.sqlite.mudou" trabalho/relidas | tr -d 0)" ] || { echo "Nada mudou."; exit 0; }
           gh release upload "acervo-$ANO" --clobber "trabalho/textos-relidos-$ANO.jsonl.xz" "trabalho/doe-$ANO.sqlite"
 
   publicar:
@@ -115,16 +132,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Instalar os leitores
-        run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-por > /dev/null
-          pip install -q pymupdf==1.28.2 rapidocr==3.10.1 onnxruntime==1.29.0
-          mkdir -p tessdata_preciso
-          curl -sSfL --retry 5 -o tessdata_preciso/por.traineddata \
-            https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main/por.traineddata
-          echo "711de9dbb8052067bd42f16b9119967f30bada80d57e2ef24f65d09f531adb04  tessdata_preciso/por.traineddata" | sha256sum -c
-          cp /usr/share/tesseract-ocr/5/tessdata/osd.traineddata tessdata_preciso/
-          cp -r /usr/share/tesseract-ocr/5/tessdata/configs tessdata_preciso/
-          tesseract --version | head -1
+        run: bash scripts/instalar_leitores.sh
       - name: Baixar os diários desta parte
         env:
           GH_TOKEN: ${{ github.token }}

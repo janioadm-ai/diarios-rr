@@ -70,15 +70,17 @@ jobs:
         run: |
           [ -f trabalho/$ANO/doe-$ANO.sqlite ] || exit 0
           python scripts/reextrair_ano.py trabalho/$ANO/doe-$ANO.sqlite trabalho/$ANO/pdfs
-      - name: Manter o texto das páginas escaneadas já relidas (1998 a 2007)
+          mv trabalho/$ANO/doe-$ANO.sqlite.mudou trabalho/$ANO/relidas
+      - name: Manter o texto já lido de imagem
         run: |
           [ -f trabalho/$ANO/doe-$ANO.sqlite ] || exit 0
           gh release download acervo-$ANO -p "textos-relidos-$ANO.jsonl.xz" -D trabalho/$ANO || exit 0
           python scripts/releitura.py aplicar trabalho/$ANO/doe-$ANO.sqlite trabalho/$ANO/textos-relidos-$ANO.jsonl.xz
       - name: Guardar no acervo (se mudou)
         run: |
-          [ -f trabalho/$ANO/doe-$ANO.sqlite.mudou ] || exit 0
-          if [ "$(cat trabalho/$ANO/doe-$ANO.sqlite.mudou)" != "0" ]; then
+          [ -f trabalho/$ANO/relidas ] || exit 0
+          touch trabalho/$ANO/doe-$ANO.sqlite.mudou
+          if [ "$(cat trabalho/$ANO/relidas trabalho/$ANO/doe-$ANO.sqlite.mudou | tr -d 0)" ]; then
             gh release upload acervo-$ANO --clobber trabalho/$ANO/doe-$ANO.sqlite
           fi
 

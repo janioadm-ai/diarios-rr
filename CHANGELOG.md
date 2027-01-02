@@ -9,9 +9,24 @@ ou o e-mail marcio.janio.campos.azevedo@gmail.com.
 ---
 
 ## 02/01/2027
+- **O texto de 2026 voltou a ter todas as letras.** "Gratificação" aparecia como "gratifcação", "fins" como "fns", "Jefferson"
+  como "Jeferson", e a busca não achava. Agora "gratificação" aparece em 192 páginas de 2026 (eram 23) e "certificado", em 600
+  (eram 123).
+- **O selo da Imprensa Oficial não entra mais no meio das frases.** Nos diários de 2024 em diante, ele cai por cima das últimas
+  linhas da página, e o texto saía assim: "Delegacia OFICIAL Geral de Homicídios". Nomes partidos pelo selo voltaram a ser
+  achados, e cerca de 200 atos que ficavam escondidos dentro do ato anterior ganharam linha própria.
+- **A busca acha o que foi publicado como imagem.** De 2008 em diante, muita tabela, lista, anexo e emenda entra no diário como
+  figura colada na página, e a busca não via nada ali. Agora vê: são 5,5 mil páginas de 1,5 mil edições, entre elas as emendas
+  à LOA de 2027 (diário de 29/12/2026). Cerca de 200 atos publicados só como imagem entraram na lista de atos e no Extrato.
+  Essas páginas levam a etiqueta **OCR**, porque o texto lido de imagem pode ter erros: numa conferência a olho, 92 de cada 100
+  palavras estavam certas.
+- **Edição nova já entra com as imagens lidas.** Se forem mais de 40 páginas de imagem, a edição entra na hora e o texto das
+  imagens chega na atualização seguinte.
+- **O nome do autor, no rodapé, abre o portal novo** (www.marcioazevedo.com.br). Ainda levava ao site antigo.
 - **Diários de 1998 a 2007 lidos de novo, página por página.** São as páginas guardadas como imagem, em que o texto saía
-  cheio de erros. Nos anos piores (1998 a 2002), de cada 100 palavras, 94 agora saem certas; antes eram 84. Cada página só
-  trocou de texto quando a leitura nova ficou melhor que a antiga.
+  cheio de erros. Nos anos piores (1998 a 2002), de cada 100 palavras, 80 agora saem iguais às do papel; no texto que vem no
+  PDF oficial, são 52. Cada página só trocou de texto quando a leitura nova ficou melhor que a antiga. *(Corrigido: aqui estava
+  escrito 94 e 84, que era a parte das palavras que existem no dicionário, e não a das que estão certas.)*
 - **A busca acha mais nesses anos.** Num teste com o nome de vinte autoridades da época, o site passou de 22,9 mil para
   28,4 mil páginas. Os CPFs e CNPJs que dá para reconhecer, de 1998 a 2005, passaram de 34 mil para 39 mil.
 - **Cada ato antigo separado do vizinho.** Muitas portarias e decretos ficavam grudados no ato anterior, e o Extrato mostrava
@@ -28,7 +43,9 @@ ou o e-mail marcio.janio.campos.azevedo@gmail.com.
 - **Diário repetido conta uma vez só.** Em 21 casos, a Imprensa Oficial guarda o mesmo diário, inteiro ou em parte, em duas
   datas. Os atos ficam na data impressa na capa.
 - **Bastidores:** o texto de cada página escaneada vem da combinação de cinco leituras, palavra por palavra
-  (`scripts/releitura.py`), e fica guardado no acervo em `textos-relidos-AAAA.jsonl.xz`. São 77 testes automáticos.
+  (`scripts/releitura.py`), e fica guardado no acervo em `textos-relidos-AAAA.jsonl.xz`. As imagens coladas nos diários digitais
+  são lidas por `scripts/paginas_imagem.py`. As letras que sumiam em 2026 vinham de uma biblioteca que se atualizou sozinha: a
+  versão agora está travada, e um teste avisa se o defeito voltar. São 110 testes automáticos.
 
 ## 01/01/2027
 - **Mais 461 leis estaduais** no Ementário e nos PDFs por ano. São as que o site ainda não mostrava, a maior parte de 1998

@@ -1,5 +1,5 @@
-"""Coleta os Diários Oficiais de um ano, lê o texto (com OCR em português quando a página
-é imagem) e grava tudo no banco doe-AAAA.sqlite.
+"""Coleta os Diários Oficiais de um ano, lê o texto (inclusive o que foi publicado como imagem dentro
+da página: ver scripts/paginas_imagem.py) e grava tudo no banco doe-AAAA.sqlite.
 
 Uso:  python scripts/processar_ano.py 2019 [--pasta trabalho] [--limite-minutos 320] [--enviar]
 
@@ -23,6 +23,8 @@ import pymupdf as fitz  # PyMuPDF
 import requests
 
 sys.path.insert(0, str(Path(__file__).parent))
+import paginas_imagem  # noqa: E402
+import releitura  # noqa: E402
 from comum import BASE_URL, Classificador, abrir_banco, achar_edicao, texto_pagina  # noqa: E402
 
 CABECALHOS = {"User-Agent": "Mozilla/5.0 (pesquisa-doe-rr; coleta educada, 1 req/s)"}
@@ -40,6 +42,8 @@ RX_PERIGO = re.compile(r"/S\s*/(?:JavaScript|Launch|SubmitForm|ImportData)\b|/JS
 
 
 DIAS_RECENTES = 10  # dias recentes conferidos pelo endereço padrão, além da lista do mês
+MUITAS_IMAGENS = 40           # páginas; acima disto a edição entra já, só com o texto digital, e as imagens ficam para a execução seguinte
+ROBO_NOVO_DESDE = "2026-12-31"  # edição a partir deste dia que entrou pelo robô antigo (sem "imagens" no manifesto) é lida de novo
 
 
 def log(*a):
@@ -146,33 +150,6 @@ def acoes_perigosas(doc):
     return sorted(achados)
 
 
-def precisa_ocr(doc):
-    sem_texto = 0
-    for p in doc:
-        if len(p.get_text().strip()) < 40 and p.get_images():
-            sem_texto += 1
-    return sem_texto
-
-
-def aplicar_ocr(origem: Path) -> bool:
-    destino = origem.with_suffix(".ocr.pdf")
-    cmd = ["ocrmypdf", "-l", "por", "--skip-text", "--rotate-pages", "--deskew",
-           "--jobs", str(os.cpu_count() or 2), "--output-type", "pdf",
-           "--optimize", "1", "--quiet", str(origem), str(destino)]
-    r = subprocess.run(cmd)
-    if r.returncode == 0 and destino.exists():
-        destino.replace(origem)
-        return True
-    # --deskew/--rotate podem falhar em PDFs estranhos: tenta o básico
-    r = subprocess.run(["ocrmypdf", "-l", "por", "--skip-text", "--quiet",
-                        str(origem), str(destino)])
-    if r.returncode == 0 and destino.exists():
-        destino.replace(origem)
-        return True
-    log(f"  OCR falhou ({r.returncode}); mantendo o texto que existir")
-    return False
-
-
 def nome_copia(data: dt.date, usados: set) -> str:
     base = f"DOE_{data:%d-%m-%Y}"
     nome, n = f"{base}.pdf", 2
@@ -193,6 +170,69 @@ def enviar_release(ano, arquivos):
     for i in range(0, len(arquivos), 20):
         subprocess.run(["gh", "release", "upload", tag, "--clobber",
                         *map(str, arquivos[i:i + 20])], check=True)
+
+
+def ler_imagens(pdf, textos):
+    """Emendas, tabelas e listas que a Imprensa Oficial cola na página como imagem: o cabeçalho é texto, o resto não.
+    Devolve (textos, páginas que mudaram, o que anotar no manifesto: quantas mudaram ou "faltam")."""
+    try:
+        tarefas = paginas_imagem.procurar(pdf)
+        if len(tarefas) > MUITAS_IMAGENS:
+            log(f"  {len(tarefas)} páginas com imagem: a edição entra já, só com o texto digital; as imagens, na próxima execução")
+            return textos, [], "faltam"
+        textos, lidas = paginas_imagem.completar(pdf, textos, tarefas)
+    except Exception as e:  # a edição entra assim mesmo, só com o texto digital
+        log(f"  ATENÇÃO: a leitura das imagens falhou ({type(e).__name__}: {e})")
+        return textos, [], "faltam"
+    if lidas:
+        log(f"  {len(lidas)} página(s) com texto lido de imagem: {paginas_imagem.faixas(lidas)[1:]}")
+    return textos, lidas, len(lidas)
+
+
+def completar_imagens(con, classif, sessao, manifesto, pasta, ate):
+    """Edições que entraram sem a leitura das imagens (eram muitas, ou o leitor não instalou naquele dia): lê agora.
+    O texto que já está no banco não muda; entra só o que estava na imagem. ate: hora em que não se começa mais nenhuma."""
+    mudou = 0
+    for url, v in sorted(manifesto.items(), key=lambda kv: str(kv[1].get("data", ""))):
+        if v.get("status") != "ok" or v.get("imagens") != "faltam" or v.get("tentativas", 0) >= 5:
+            continue
+        if time.time() > ate:
+            log("  ainda há edição com imagens por ler: fica para a próxima execução")
+            break
+        ed = con.execute("SELECT id, ocr FROM edicoes WHERE url_original=?", (url,)).fetchone()
+        destino = pasta / "pdfs" / f"rever-{v['arquivo']}"
+        if not ed or not baixar(sessao, url, destino):
+            continue
+        ids = dict(con.execute("SELECT pagina, id FROM meta WHERE edicao_id=?", (ed[0],)))
+        with fitz.open(destino) as doc:
+            digitais = [texto_pagina(p) for p in doc]
+        try:
+            textos, lidas = paginas_imagem.completar(destino, digitais)
+        except Exception as e:
+            log(f"  {v['arquivo']}: a leitura das imagens falhou de novo ({type(e).__name__}: {e})")
+            v["tentativas"] = v.get("tentativas", 0) + 1
+            continue
+        finally:
+            destino.unlink(missing_ok=True)
+        entraram = []
+        for n in lidas:
+            (atual,) = con.execute("SELECT texto FROM conteudo WHERE id=?", (ids[n],)).fetchone()
+            novo = releitura.texto_final("imagem", atual or "", textos[n - 1])
+            if novo != atual:
+                con.execute("INSERT INTO busca(busca, rowid, texto) VALUES('delete', ?, ?)", (ids[n], atual))
+                con.execute("UPDATE conteudo SET texto=? WHERE id=?", (novo, ids[n]))
+                con.execute("INSERT INTO busca(rowid, texto) VALUES(?,?)", (ids[n], novo))
+                t = classif.classificar(novo)
+                con.execute("UPDATE meta SET orgaos=?, areas=?, categorias=?, tipos=? WHERE id=?",
+                            (t["orgaos"], t["areas"], t["categorias"], t["tipos"], ids[n]))
+                entraram.append(n)
+        if entraram:
+            con.execute("UPDATE edicoes SET ocr=? WHERE id=?",
+                        (paginas_imagem.faixas(set(entraram) | paginas_imagem.paginas_de(ed[1])), ed[0]))
+            log(f"  {v['arquivo']}: {len(entraram)} página(s) completada(s) com o texto das imagens")
+        v["imagens"] = len(lidas)
+        mudou += len(entraram)
+    return mudou
 
 
 def main():
@@ -251,7 +291,8 @@ def main():
         links += [(data_do_link(u, ano, mes), u) for u in achados]
     links = sorted(set(links))
 
-    novos = [(d, u) for d, u in links if manifesto.get(u, {}).get("status") != "ok"]
+    lida = lambda d, m: m.get("status") == "ok" and ("imagens" in m or str(d) < ROBO_NOVO_DESDE)
+    novos = [(d, u) for d, u in links if not lida(d, manifesto.get(u, {}))]
     log(f"Total no ano: {len(links)} | novos para processar: {len(novos)}")
 
     usados = {v.get("arquivo") for v in manifesto.values()}
@@ -268,24 +309,18 @@ def main():
             pendentes_envio.clear()
 
     # 2) Baixar, ler e indexar cada edição
-    interrompido = False
+    interrompido = faltam = False
     for i, (data, url) in enumerate(novos, 1):
         if (time.time() - inicio) / 60 > args.limite_minutos:
             log("Tempo-limite atingido: salvando progresso. Rode de novo para continuar.")
             interrompido = True
             break
-        ja = con.execute("SELECT id FROM edicoes WHERE url_original=?", (url,)).fetchone()
-        if ja:  # ficou pela metade numa execução anterior: refaz
-            con.execute("DELETE FROM busca WHERE rowid IN (SELECT id FROM meta WHERE edicao_id=?)", (ja[0],))
-            con.execute("DELETE FROM conteudo WHERE id IN (SELECT id FROM meta WHERE edicao_id=?)", (ja[0],))
-            con.execute("DELETE FROM meta WHERE edicao_id=?", (ja[0],))
-            con.execute("DELETE FROM edicoes WHERE id=?", (ja[0],))
-
         arquivo = manifesto.get(url, {}).get("arquivo") or nome_copia(data, usados)
         destino = pasta / "pdfs" / arquivo
         log(f"[{i}/{len(novos)}] {data:%d/%m/%Y} {url.rsplit('/', 1)[-1]} -> {arquivo}")
         if not baixar(sessao, url, destino):
-            manifesto[url] = {"status": "404", "data": str(data)}
+            if manifesto.get(url, {}).get("status") != "ok":  # a que já está no acervo continua nele, e a próxima execução tenta de novo
+                manifesto[url] = {"status": "404", "data": str(data)}
             continue
         time.sleep(PAUSA)
 
@@ -302,16 +337,17 @@ def main():
             log(f"  ATENÇÃO: PDF com ações suspeitas ({', '.join(perigo)}): não entra no acervo nem na cópia de segurança.")
             manifesto[url] = {"status": "suspeito", "data": str(data), "acoes": perigo}
             continue
-        usou_ocr = 0
-        faltando = precisa_ocr(doc)
-        if faltando:
-            log(f"  {faltando} página(s) são imagem: aplicando OCR em português...")
-            doc.close()
-            usou_ocr = int(aplicar_ocr(destino))
-            doc = fitz.open(destino)
-
         textos = [texto_pagina(p) for p in doc]  # ordem de leitura (trata diários em duas colunas)
         doc.close()
+        textos, lidas, imagens = ler_imagens(destino, textos)
+        faltam = faltam or imagens == "faltam"
+        usou_ocr = paginas_imagem.faixas(lidas)
+        ja = con.execute("SELECT id FROM edicoes WHERE url_original=?", (url,)).fetchone()
+        if ja:  # lida pelo robô antigo, ou ficou pela metade numa execução anterior: a leitura nova entra no lugar
+            con.execute("DELETE FROM busca WHERE rowid IN (SELECT id FROM meta WHERE edicao_id=?)", (ja[0],))
+            con.execute("DELETE FROM conteudo WHERE id IN (SELECT id FROM meta WHERE edicao_id=?)", (ja[0],))
+            con.execute("DELETE FROM meta WHERE edicao_id=?", (ja[0],))
+            con.execute("DELETE FROM edicoes WHERE id=?", (ja[0],))
         sha = hashlib.sha256(destino.read_bytes()).hexdigest()
         url_copia = (f"https://github.com/{repo}/releases/download/acervo-{ano}/{arquivo}"
                      if repo else "")
@@ -333,11 +369,13 @@ def main():
             con.execute("INSERT INTO busca(rowid,texto) VALUES(?,?)", (c.lastrowid, texto))
 
         manifesto[url] = {"status": "ok", "data": str(data), "arquivo": arquivo,
-                          "paginas": len(textos), "ocr": usou_ocr}
+                          "paginas": len(textos), "ocr": usou_ocr, "imagens": imagens}
         pendentes_envio.append(destino)
         if len(pendentes_envio) >= 15:
             salvar_e_enviar()
 
+    if not interrompido and not faltam:  # se faltam as de uma edição nova, primeiro ela vai para o site
+        completar_imagens(con, classif, sessao, manifesto, pasta, ate=inicio + 2 * 3600)
     con.execute("INSERT INTO busca(busca) VALUES('optimize')")
     con.commit()
     con.execute("VACUUM")
