@@ -224,6 +224,10 @@ class Edicao(unittest.TestCase):
         self.assertIn("Comissão Mista de Orçamento\nMETA: Ofertar atenção básica", depois[1])
         self.assertTrue(depois[1].startswith(antes[1].split("\n")[0]))
 
+    def test_foto_sem_letra_nao_atrapalha(self):
+        antes, depois, mudaram = self.ler(lambda *_: ({"pp200": [], "pp300": [], "z230": []}, 0))
+        self.assertEqual((depois, mudaram), (antes, []))
+
     def test_leitor_fora_do_ar_avisa_o_robo(self):
         def falha(*_):
             raise ImportError("rapidocr não instalou")
