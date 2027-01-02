@@ -189,7 +189,8 @@ def em_colunas(palavras, larg, alt):
 
 
 def linhas_da_zona(leituras, zona, giro=0):
-    palavras = R.combinar(leituras) if any(leituras.values()) else []  # foto, brasão, gráfico: nenhum leitor achou letra
+    # foto, brasão, gráfico: nenhuma leitura achou letra, ou só o Tesseract viu alguma, que é rabisco
+    palavras = R.combinar(leituras) if any(v for nome, v in leituras.items() if nome in R.PARTIDA) else []
     if not palavras:
         return []
     x0, y0, larg, alt = (round(v * 10) for v in (zona.x0, zona.y0, zona.width, zona.height))
