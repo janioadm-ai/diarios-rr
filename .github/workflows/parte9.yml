@@ -1,0 +1,92 @@
+# Temporário: a parte 9 terminou de ser lida depois das outras. Adianta o reforço dela e junta tudo no ramo "imagens-dados".
+name: Reforço da parte 9
+on:
+  push:
+    branches: [prova-leitores]
+permissions:
+  contents: write
+  actions: read
+env:
+  LEITURAS: "53263863055"
+  OUTROS: "53277617467"
+jobs:
+  reforcar:
+    name: Parte 9, fatia ${{ matrix.fatia }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        fatia: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    env:
+      FATIA: ${{ matrix.fatia }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: paginas-sem-texto, persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: bash scripts/instalar_leitores.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: imagens-9
+          path: leituras
+          run-id: ${{ env.LEITURAS }}
+          github-token: ${{ github.token }}
+      - name: Baixar os diários que precisam
+        run: |
+          mkdir -p pdfs saida
+          python scripts/paginas_imagem.py em_duvida leituras/*.xz "$FATIA" 12 > nomes.txt
+          wc -l nomes.txt
+          while read -r f; do
+            [ -n "$f" ] || continue
+            curl -sSfL --retry 6 --retry-delay 10 --retry-all-errors -o "pdfs/$f" \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/acervo-${f:10:4}/$f"
+          done < nomes.txt
+      - name: Ler de novo
+        run: |
+          python -c "import sys; sys.path.insert(0, 'scripts'); import releitura as R; from rapidocr import ModelType, RapidOCR; RapidOCR(params={'Rec.model_type': ModelType.MEDIUM})"
+          python scripts/paginas_imagem.py reforcar leituras/*.xz pdfs "saida/$(basename leituras/*.xz .jsonl.xz)-$FATIA.jsonl.xz" "$FATIA" 12
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reforco-9-${{ matrix.fatia }}
+          path: saida/*.xz
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+  combinar:
+    needs: reforcar
+    if: always() && needs.reforcar.result != 'cancelled'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: paginas-sem-texto}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q pymupdf==1.28.2
+      - name: Esperar as outras partes (até 45 minutos)
+        run: |
+          for i in $(seq 45); do
+            s=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$OUTROS" --jq .status || echo "?"); echo "$s"
+            [ "$s" = completed ] && break
+            sleep 60
+          done
+      - uses: actions/download-artifact@v4
+        with: {pattern: "imagens-*", path: primeiras, merge-multiple: true, run-id: "${{ env.LEITURAS }}", github-token: "${{ github.token }}"}
+      - uses: actions/download-artifact@v4
+        with: {pattern: "reforco-*", path: reforcadas, merge-multiple: true, run-id: "${{ env.OUTROS }}", github-token: "${{ github.token }}"}
+      - uses: actions/download-artifact@v4
+        with: {pattern: "reforco-9-*", path: reforcadas, merge-multiple: true}
+      - run: ls reforcadas | wc -l && python scripts/paginas_imagem.py combinar primeiras reforcadas textos
+      - name: Gravar no ramo de dados
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan dados-novos
+          git rm -rfq --cached .
+          git add -f textos/textos-*.jsonl.xz
+          git commit -qm "Textos das páginas com imagem (execução $GITHUB_RUN_ID, programa ${GITHUB_SHA::7})"
+          git push -f origin dados-novos:refs/heads/imagens-dados
