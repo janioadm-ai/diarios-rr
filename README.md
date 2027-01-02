@@ -110,6 +110,8 @@ Edite `config/classificacao.json` direto no GitHub (ícone de lápis). Cada rót
   - `DOE_dd-mm-aaaa.pdf`: cada edição. Se houver duas no mesmo dia: `DOE_dd-mm-aaaa_2.pdf`.
   - `Diarios-AAAA.pdf`: o ano inteiro num PDF, com o sumário lateral "DOE dd/mm/aaaa - Ed. nº". Anos acima de ~1,8 GB são divididos em `vol1`, `vol2`, porque o GitHub aceita até 2 GB por arquivo.
   - `doe-AAAA.sqlite`: o banco de dados do ano. Abre no programa gratuito *DB Browser for SQLite*, se quiser explorar.
+  - `textos-relidos-AAAA.jsonl.xz` (só de 1998 a 2007): o texto das páginas escaneadas lido outra vez em 01/01/2027. Já está
+    dentro do banco; a cópia serve para refazê-lo sem ler tudo de novo.
 - O PDF anual é gerado todo dia 2 de cada mês. Também dá para gerar na hora: **Actions > Consolidar PDF anual**.
 
 > Nomes de arquivo não aceitam `/`, por isso a data no nome usa hífen (`27-03-2019`). Dentro do PDF anual, o sumário usa `27/03/2019`.
@@ -131,6 +133,9 @@ banco de cada ano. Três peças cuidam disso:
 - "Mais relevantes" ordena **dentro de cada ano**, do mais recente para o mais antigo.
 - Se o site oficial mudar o endereço dos arquivos, o coletor tenta um plano B automático (testa `doe-AAAAMMDD.pdf` dia a dia). Mesmo assim, pode precisar de ajuste.
 - Meses sem diário no site oficial simplesmente ficam vazios no acervo.
+- Até 2005, quase todo o diário é página escaneada. O texto vem da combinação de cinco leituras de cada página
+  (`scripts/releitura.py`). De 1998 a 2002, os anos piores, uns 94% das palavras saem certas, contra 84% da leitura original; o
+  resto depende do papel. Quando o número do ato não dá para ler, o título mostra "(ilegível)".
 
 ## Testes do extrator
 

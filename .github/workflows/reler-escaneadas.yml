@@ -1,0 +1,207 @@
+# Releitura das páginas escaneadas de 1998 a 2007 (ver scripts/releitura.py).
+#
+# Roda sozinho UMA vez, quando config/releitura.json entra na versão principal: troca o texto das páginas nos bancos dos
+# dez anos e publica o site. Rodar de novo não muda nada (o texto novo só entra se for melhor que o que está lá).
+#
+# Para ler tudo outra vez (só se um dia houver um leitor melhor): Actions > Reler páginas escaneadas > Run workflow, etapa
+# "ler". Leva umas 4 horas e não toca no site: grava os textos no ramo de dados "releitura-dados", para conferência.
+name: Reler páginas escaneadas
+
+on:
+  push:
+    branches: [main]
+    paths: [config/releitura.json]
+  workflow_dispatch:
+    inputs:
+      etapa:
+        description: "aplicar = troca os textos no acervo e publica; ler = lê as páginas outra vez (4 horas)"
+        type: choice
+        options: [aplicar, ler]
+        default: aplicar
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+  actions: read
+
+jobs:
+  partes:
+    runs-on: ubuntu-latest
+    outputs:
+      partes: ${{ steps.calc.outputs.partes }}
+      anos: ${{ steps.calc.outputs.anos }}
+      leituras_de: ${{ steps.calc.outputs.leituras_de }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: calc
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          c = json.load(open("config/releitura.json"))
+          print("partes=" + json.dumps([{"ano": a, "parte": p, "partes": n} for a, n in c["anos"].items() for p in range(1, n + 1)]))
+          print("anos=" + json.dumps(list(c["anos"])))
+          print("leituras_de=" + str(c["leituras_de"]))
+          PY
+
+  # ---------------------------------------------------------------- trocar o texto no acervo e publicar
+  aplicar:
+    needs: partes
+    if: github.event_name == 'push' || inputs.etapa == 'aplicar'
+    name: Aplicar ${{ matrix.ano }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        ano: ${{ fromJson(needs.partes.outputs.anos) }}
+    concurrency:  # a mesma trava das outras rotinas que mexem no banco do ano
+      group: ano-${{ matrix.ano }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ANO: ${{ matrix.ano }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Buscar o banco e os textos relidos do ano
+        run: |
+          mkdir -p trabalho
+          gh release download "acervo-$ANO" -p "doe-$ANO.sqlite" -D trabalho
+          if git fetch -q --depth=1 origin releitura-dados && git cat-file -e "FETCH_HEAD:textos/textos-$ANO.jsonl.xz" 2>/dev/null; then
+            git show "FETCH_HEAD:textos/textos-$ANO.jsonl.xz" > "trabalho/textos-relidos-$ANO.jsonl.xz"
+          else
+            gh release download "acervo-$ANO" -p "textos-relidos-$ANO.jsonl.xz" -D trabalho
+          fi
+      - name: Trocar o texto
+        run: python scripts/releitura.py aplicar "trabalho/doe-$ANO.sqlite" "trabalho/textos-relidos-$ANO.jsonl.xz"
+      - name: Guardar no acervo (se mudou)
+        run: |
+          [ "$(cat "trabalho/doe-$ANO.sqlite.mudou")" != "0" ] || { echo "Nada mudou."; exit 0; }
+          gh release upload "acervo-$ANO" --clobber "trabalho/textos-relidos-$ANO.jsonl.xz" "trabalho/doe-$ANO.sqlite"
+
+  publicar:
+    needs: aplicar
+    if: always() && needs.aplicar.result != 'skipped' && needs.aplicar.result != 'cancelled'
+    uses: ./.github/workflows/_publicar.yml
+    secrets: inherit
+
+  # ---------------------------------------------------------------- ler tudo outra vez (não toca no site)
+  ler:
+    needs: partes
+    if: inputs.etapa == 'ler' && needs.partes.outputs.leituras_de == ''
+    name: Ler ${{ matrix.p.ano }}, parte ${{ matrix.p.parte }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 14   # deixa vaga para a rotina diária (o limite é de 20 tarefas ao mesmo tempo)
+      matrix:
+        p: ${{ fromJson(needs.partes.outputs.partes) }}
+    env:
+      ANO: ${{ matrix.p.ano }}
+      PARTE: ${{ matrix.p.parte }}
+      PARTES: ${{ matrix.p.partes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar os leitores
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-por > /dev/null
+          pip install -q pymupdf==1.28.2 rapidocr==3.10.1 onnxruntime==1.29.0
+          mkdir -p tessdata_preciso
+          curl -sSfL --retry 5 -o tessdata_preciso/por.traineddata \
+            https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main/por.traineddata
+          echo "711de9dbb8052067bd42f16b9119967f30bada80d57e2ef24f65d09f531adb04  tessdata_preciso/por.traineddata" | sha256sum -c
+          cp /usr/share/tesseract-ocr/5/tessdata/osd.traineddata tessdata_preciso/
+          cp -r /usr/share/tesseract-ocr/5/tessdata/configs tessdata_preciso/
+          tesseract --version | head -1
+      - name: Baixar os diários desta parte
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p trabalho/pdfs
+          gh release view "acervo-$ANO" --json assets --jq '.assets[].name' | grep '^DOE_.*\.pdf$' | LC_ALL=C sort \
+            | awk -v p="$PARTE" -v n="$PARTES" '(NR-1)%n==p-1' > lista.txt
+          wc -l lista.txt
+          while read -r f; do
+            curl -sSfL --retry 6 --retry-delay 10 --retry-all-errors -o "trabalho/pdfs/$f" \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/acervo-$ANO/$f"
+          done < lista.txt
+      - name: Ler as páginas
+        run: python scripts/releitura.py ler "$ANO" "$PARTE" trabalho
+      - uses: actions/upload-artifact@v4
+        with:
+          name: leituras-${{ matrix.p.ano }}-${{ matrix.p.parte }}
+          path: trabalho/leituras-*.jsonl.xz
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+  combinar:
+    needs: [partes, ler]
+    if: always() && inputs.etapa == 'ler' && needs.partes.result == 'success'
+    name: Combinar ${{ matrix.ano }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix:
+        ano: ${{ fromJson(needs.partes.outputs.anos) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: leituras-${{ matrix.ano }}-*
+          path: leituras
+          merge-multiple: true
+          run-id: ${{ needs.partes.outputs.leituras_de || github.run_id }}
+          github-token: ${{ github.token }}
+      - run: python scripts/releitura.py combinar ${{ matrix.ano }} leituras
+      - uses: actions/upload-artifact@v4
+        with:
+          name: textos-${{ matrix.ano }}
+          path: leituras/textos-*.jsonl.xz
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+  guardar:
+    needs: combinar
+    if: always() && inputs.etapa == 'ler' && needs.combinar.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: textos-*
+          path: textos
+          merge-multiple: true
+      - name: Gravar no ramo de dados
+        run: |
+          ls -la textos
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan dados-novos
+          git rm -rfq --cached .
+          git add -f textos/textos-*.jsonl.xz
+          git commit -qm "Textos relidos das páginas escaneadas (execução $GITHUB_RUN_ID, programa ${GITHUB_SHA::7})"
+          git push -f origin dados-novos:refs/heads/releitura-dados

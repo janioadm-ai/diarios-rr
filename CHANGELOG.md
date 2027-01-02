@@ -8,6 +8,28 @@ ou o e-mail marcio.janio.campos.azevedo@gmail.com.
 
 ---
 
+## 02/01/2027
+- **Diários de 1998 a 2007 lidos de novo, página por página.** São as páginas guardadas como imagem, em que o texto saía
+  cheio de erros. Nos anos piores (1998 a 2002), de cada 100 palavras, 94 agora saem certas; antes eram 84. Cada página só
+  trocou de texto quando a leitura nova ficou melhor que a antiga.
+- **A busca acha mais nesses anos.** Num teste com o nome de vinte autoridades da época, o site passou de 22,9 mil para
+  28,4 mil páginas. Os CPFs e CNPJs que dá para reconhecer, de 1998 a 2005, passaram de 34 mil para 39 mil.
+- **Cada ato antigo separado do vizinho.** Muitas portarias e decretos ficavam grudados no ato anterior, e o Extrato mostrava
+  o ato errado. De 1998 a 2007 eram 61 mil atos e agora são 140 mil. Quando o número não dá para ler, o título traz
+  "(ilegível)".
+- **As 230 leis com a marca "texto só no diário" ganharam o texto**, e a marca deixou de existir. Outras duas que não tinham
+  sido achadas apareceram: a Lei nº 186/1997 e a Lei Complementar nº 33/1999.
+- **Ementário com quase 1.600 normas a mais**, a maior parte de 1998 a 2007: decretos normativos, créditos orçamentários,
+  portarias normativas e resoluções.
+- **Lei não fica mais escondida atrás de outra de mesmo número.** O diário às vezes repete o número por engano, como na Lei
+  Complementar nº 265/2018, que são duas. O site tratava a segunda como republicação. Agora mostra as duas, cada uma com o
+  seu endereço.
+- **Número do diário em mais 3,7 mil edições**, de 1998 a 2016, que apareciam só com a data.
+- **Diário repetido conta uma vez só.** Em 21 casos, a Imprensa Oficial guarda o mesmo diário, inteiro ou em parte, em duas
+  datas. Os atos ficam na data impressa na capa.
+- **Bastidores:** o texto de cada página escaneada vem da combinação de cinco leituras, palavra por palavra
+  (`scripts/releitura.py`), e fica guardado no acervo em `textos-relidos-AAAA.jsonl.xz`. São 77 testes automáticos.
+
 ## 01/01/2027
 - **Mais 461 leis estaduais** no Ementário e nos PDFs por ano. São as que o site ainda não mostrava, a maior parte de 1998
   a 2005 e de 2009 a 2012. Faltavam 483 números de lei e agora faltam 20 (17 de leis ordinárias e 3 de complementares),

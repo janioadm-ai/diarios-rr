@@ -17,6 +17,63 @@ def norma(tipo, numero, data, ementa="Dispõe sobre o teste", **extra):
             "url_original": f"https://exemplo/{data}.pdf", "url_copia": "", "texto": "", **extra}
 
 
+class Republicacao(unittest.TestCase):
+    def test_mesmo_numero_com_outra_ementa_nao_e_republicacao(self):
+        linhas = [norma("Resolução", "1", "2008-01-15", "Remover, a pedido, a Defensora Pública para a Comarca de Caracaraí"),
+                  norma("Resolução", "1", "2008-02-11", "A Comissão Intergestora Bipartite, em reunião extraordinária, aprova o plano"),
+                  norma("Resolução", "1", "2008-03-01", "A Comissão Intergestora Bipartite, em reuniâo extraordinaria, aprova o piano")]
+        unicas = ementario.deduplicar(linhas)
+        self.assertEqual([u["data_pub"] for u in unicas], ["2008-01-15", "2008-02-11"])
+        self.assertEqual([r["data"] for r in unicas[1]["repub"]], ["2008-03-01"])
+
+    def test_duas_leis_com_o_mesmo_numero(self):
+        """O DOE deu o nº 265 a duas Leis Complementares de 2018; as frases de praxe não fazem delas a mesma lei."""
+        linhas = [norma("Lei complementar", "265", "2018-01-22", "Altera a Lei nº 091, de 10 de novembro de 2005, e dá outras providências."),
+                  norma("Lei complementar", "265", "2018-02-07", "Altera e acresce dispositivos a Lei Complementar nº 052, de 28 de dezembro "
+                        "de 2001, criando a Subcoordenadoria Estadual de Proteção e Defesa Civil e dá outras providências.")]
+        self.assertEqual(len(ementario.deduplicar(linhas)), 2)
+        creditos = [norma("Decreto orçamentário (créditos)", "100-E", "2009-05-22", f"Abre no orçamento vigente o crédito suplementar de {v} e dá "
+                          "outras providências.") for v in ("R$ 942.981,00 (novecentos e quarenta e dois mil reais)", "R$ 50.000,00 (cinquenta mil reais)")]
+        self.assertEqual(len(ementario.deduplicar(creditos)), 2)
+
+    def test_numero_de_lei_com_um_algarismo_errado(self):
+        """DOE de 29/08/2003: a Lei nº 392 foi lida como "LEI Nº 3922"."""
+        catalogo = [{"tipo": 2, "numero": n, "ano": 2003, "data": "2003-08-14", "ementa": e} for n, e in (
+            ("392", "Dispõe sobre o plano de cargos e salários dos servidores públicos efetivos do quadro geral."),
+            ("391", "Dispõe sobre o serviço voluntário."))]
+        linhas = [norma("Lei ordinária", "3922", "2003-08-14", "Dispõe sobre o Plano de Cargos e Salários dos Servidores Públicos Efetivos do Quadro Geral."),
+                  norma("Lei ordinária", "3911", "2003-08-14", "Autoriza a doação de imóvel ao Município.")]
+        ementario.arrumar_ementas(linhas, catalogo)
+        self.assertEqual([(l["numero"], l["numero_base"], l["titulo"]) for l in linhas],
+                         [("392", 392, "Lei Ordinária nº 392, de 14 de agosto de 2003"), ("3911", 3911, linhas[1]["titulo"])])
+
+    def test_endereco_de_numero_repetido_leva_a_data(self):
+        linhas = [norma("Lei complementar", "265", "2018-01-22", "Altera a Lei nº 091, de 10 de novembro de 2005, e dá outras providências."),
+                  norma("Lei complementar", "265", "2018-02-07", "Cria a Subcoordenadoria Estadual de Proteção e Defesa Civil."),
+                  norma("Lei complementar", "266", "2018-02-08", "Dispõe sobre o subsídio dos Defensores Públicos.")]
+        with tempfile.TemporaryDirectory() as tmp:
+            ementario.gravar(linhas, Path(tmp) / "e.sqlite")
+            con = sqlite3.connect(Path(tmp) / "e.sqlite")
+            self.assertEqual(con.execute("SELECT numero, homonima FROM normas ORDER BY id").fetchall(), [("265", 1), ("265", 1), ("266", None)])
+            con.close()
+
+    def test_parte_vetada_e_a_mesma_lei(self):
+        plano = "Dispõe sobre o Plano de Cargos, Carreiras e Salários dos Servidores Públicos do Instituto de Terras"
+        linhas = [norma("Lei ordinária", "556", "2006-07-25", plano),
+                  norma("Lei ordinária", "556", "2006-09-19", f"Parte vetada pelo Governador do Estado, do Projeto de Lei nº 015/06, "
+                                                              f"convertido na Lei nº 556, de 25 de julho de 2006, que “{plano}")]
+        self.assertEqual(len(ementario.deduplicar(linhas)), 1)
+
+    def test_sem_a_data_do_ato_so_junta_a_mesma_ementa(self):
+        def sem_data(data, ementa):
+            return {**norma("Resolução", "1/2007", data, ementa), "data_ato": None}
+        linhas = [sem_data("2007-01-30", "Fica instituído o Sistema de Cadastramento, Acompanhamento e Fiscalização de Obras Públicas"),
+                  sem_data("2007-03-06", "Fica instituído o Sistema de Cadastramento, Acompanhamento e Fiscalização de Obras Públicas"),
+                  sem_data("2007-04-10", "O TRIBUNAL DE CONTAS DO ESTADO DE RORAIMA, no exercício de sua competência constitucional"),
+                  sem_data("2007-05-22", "O TRIBUNAL DE CONTAS DO ESTADO DE RORAIMA, no exercício de sua competência constitucional")]
+        self.assertEqual([u["data_pub"] for u in ementario.deduplicar(linhas)], ["2007-01-30", "2007-04-10", "2007-05-22"])
+
+
 class Esfera(unittest.TestCase):
     def test_do_estado(self):
         self.assertIsNone(ementario.esfera("Lei ordinária", "LEI Nº 936\n\nInstitui o PAA.\nO GOVERNADOR DO ESTADO DE RORAIMA:\nFaço saber"))

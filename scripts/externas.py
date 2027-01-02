@@ -13,7 +13,9 @@ Arquivo: config/publicacoes_externas.csv (abre no Excel; separador ";"; uma linh
   ficha           ficha da norma no SAPL
   situacao        fora_do_doe               publicada em outro veículo (ex.: Diário da ALE)
                   no_doe                    está no acervo, na página indicada, mas a leitura automática (página antiga,
-                                            escaneada) não a reconheceu: o site dá o link da página, sem o texto
+                                            escaneada) não a reconheceu sozinha, ou ela saiu com o número trocado: o
+                                            separador de atos acha a ementa na página e corta o texto dali (scripts/atos.py);
+                                            se nem assim achar, o site dá o link da página, sem o texto
                   anterior_ao_acervo        antes de 1998
                   publicacao_nao_informada  não localizada nos diários do Executivo; veículo e data são os da ficha
   observacao      ex.: "Promulgada pelo Presidente da ALE após veto rejeitado", "Revogada pela Lei nº 499/2005"
@@ -71,6 +73,16 @@ def no_acervo(externas):
     """Leis achadas no acervo sem que a leitura automática as reconhecesse, no formato de numeracao.coletar."""
     return [(e["serie"], e["numero"], e["data_ato"], e["data_publicacao"], e["edicao"], e["pagina"])
             for e in externas if e["situacao"] == "no_doe"]
+
+
+def anotar(normas, externas):
+    """Leva a observação da planilha ("Impressa no diário com o nº 191") para a lei que o separador de atos leu no DOE."""
+    notas = {(e["tipo"], e["numero"], e["ano"], e["data_publicacao"]): e["observacao"]
+             for e in externas if e["situacao"] == "no_doe" and e["observacao"]}
+    for nm in normas:
+        nota = notas.get((nm["tipo"], nm["numero_base"], nm["ano"], nm["data_pub"]))
+        if nota and not nm.get("esfera"):
+            nm["observacao"] = nota
 
 
 def como_normas(externas, chaves_existentes, datas_doe=()):

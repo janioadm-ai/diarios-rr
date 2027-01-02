@@ -16,7 +16,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from atos import EMENTARIO  # noqa: E402
+from atos import EMENTARIO, _um_algarismo  # noqa: E402
 
 MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro",
          "outubro", "novembro", "dezembro"]
@@ -41,7 +41,8 @@ CREATE TABLE normas (
     veiculo TEXT,                -- só nos externos (config/publicacoes_externas.csv): onde a ficha diz que saiu; NULL = lida no DOE
     observacao TEXT,             -- ex.: "Promulgada pelo Presidente da ALE após veto rejeitado"
     situacao TEXT,               -- só externos: fora_do_doe | no_doe | anterior_ao_acervo | publicacao_nao_informada
-    esfera TEXT                  -- NULL = ato do Estado; "municipal" ou "federal" = ato de outro ente publicado no DOE
+    esfera TEXT,                 -- NULL = ato do Estado; "municipal" ou "federal" = ato de outro ente publicado no DOE
+    homonima INTEGER             -- 1 = há outra norma com o mesmo número e ano: o endereço fixo dela leva também o dia e o mês
 );
 CREATE INDEX ix_n_tipo ON normas(tipo, id);
 CREATE INDEX ix_n_numero ON normas(numero_base);
@@ -96,7 +97,7 @@ RX_PAGINA = re.compile(
 RX_MARCA = re.compile(r"^(?:IMPRENSA\s+)?OFICIAL\s+(?=[A-ZÀ-Ý\d])|\s+(?:IMPRENSA\s+)?OFICIAL(?=(?:\s+1944)?$)")
 # daqui em diante não é mais ementa: quem assina ou o expediente do diário
 RX_FIM_EMENTA = re.compile(
-    r"\s*(?:\b[OA0ÒÓ]\s+)?(?:\bGOVERNADORA?\s+D[OAE]\b|\bGOVERNO\s+DO\s+ESTADO\s+DE\s+RORAIMA|\bPRESIDENTE\s+DA\s+ASSEMBL[EÉ]IA|"
+    r"\s*(?:\b[OA0ÒÓ]\s+)?(?:\bO?GOVERNADORA?\s+D[OAE]\b|\bGOVERNO\s+DO\s+ESTADO\s+DE\s+RORAIMA|\bPRESIDENTE\s+DA\s+ASSEMBL[EÉ]IA|"
     r"\bPREFEIT[OA]\s+(?:MUNICIPAL|D[OE])\b|\bC[ÂA]MARA\s+MUNICIPAL,|"
     r"\bESTADO\s+DE\s+RORAIMA\s+(?:DI[ÁA]RIO\s+OFICIAL|SUELY\s+CAMPOS|FRANCISCO\s+DE\s+ASSIS)|\bE\s+S\s+T\s+A\s+D\s+O\b).*$", re.S)
 # palavra com que uma ementa começa: "Dispõe sobre...", "Altera a Lei..."
@@ -115,6 +116,8 @@ RX_CORPO = re.compile(r"\bArt\.?\s*\d+\s*[º°o]?\W+[A-ZÀ-Ý][a-zà-ÿ]|\bCONSI
 # assinatura ou expediente no lugar da ementa
 RX_SEM_EMENTA = re.compile(r"\W*$|(?:Governador|Pal[áa]cio Senador|Secretári[ao]|ANTONIO DENARIUM\W*$|ESTADO DE RORAIMA\b)")
 RX_ARTIGO_1 = re.compile(r"\bArt(?:igo)?\.?\s*1\s*[º°oª]?\W+(?=[A-ZÀ-Ý])[\s\S]{15,260}")
+# sinal no meio da palavra, típico de página escaneada que o leitor não entendeu: "Ppirkbtfifpj íyli)ití«j", "pro\\ idências"
+RX_BORRAO = re.compile(r"[A-Za-zÀ-ÿ][()«»^~{}\\|=]+[A-Za-zÀ-ÿ]|[«»^~{}\\|]")
 # documento ou nome de pessoa (em maiúsculas): esse trecho do ato não vira ementa
 RX_DOCUMENTO = re.compile(r"\bCPF\b|\bRG\b|matr[íi]cula", re.I)
 RX_NOME = re.compile(r"\b[A-ZÀ-Ý]{2,}(?:\s+(?:D[AEO]S?\s+)?[A-ZÀ-Ý]{3,})+\b")
@@ -150,9 +153,9 @@ def _ano_ref(data):
 
 def _titulo(tipo, numero, data_ato, cabecalho):
     nome = NOME_TIPO.get(tipo, tipo)
-    if not numero:
+    if not numero and "(ilegível)" not in (cabecalho or ""):
         return cabecalho
-    t = f"{nome} nº {numero}"
+    t = f"{nome} nº {numero or '(ilegível)'}"
     if data_ato:
         a, m, d = int(data_ato[:4]), int(data_ato[5:7]), int(data_ato[8:10])
         t += f", de {d:02d} de {MESES[m - 1]} de {a}"
@@ -207,6 +210,9 @@ def _palavras(t):
     return re.findall(r"[a-z0-9]+", _sem_acento(t or ""))
 
 
+ESCANEADO_ATE = "2006"  # até aqui, quase todo diário é página escaneada: o texto tem letra errada
+
+
 def ementa_do_catalogo(l, fichas):
     """Ementa da ficha da Assembleia, só se as palavras e os números dela estiverem, em ordem, no texto do diário.
 
@@ -220,7 +226,22 @@ def ementa_do_catalogo(l, fichas):
     if not b or not RX_COMECO.match(oficial) or not {p for p in b if p.isdigit()} <= set(a):
         return None
     iguais = sum(m.size for m in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks())
-    return oficial if iguais >= 0.85 * len(b) else None
+    return oficial if iguais >= (0.7 if l["data_pub"] < ESCANEADO_ATE else 0.85) * len(b) else None
+
+
+def numero_do_catalogo(l, fichas):
+    """Lei do Estado lida com um algarismo errado ("LEI Nº 3922", de 14/08/2003): se o número não existe no catálogo da
+    Assembleia e uma lei do mesmo dia, com a mesma ementa, difere dele por um algarismo só, vale o número do catálogo."""
+    if (not fichas or l["tipo"] not in TIPO_ALE or l.get("esfera") or not l["numero_base"] or not l["data_ato"]
+            or (l["tipo"], l["numero_base"], l["data_ato"][:4]) in fichas):
+        return
+    lida = _sem_acento(l["ementa"] or "").upper()[:150]
+    for (tipo, numero, ano), x in fichas.items():
+        if (tipo == l["tipo"] and x.get("data") == l["data_ato"] and _um_algarismo(str(numero), str(l["numero_base"]))
+                and SequenceMatcher(None, lida, _sem_acento(x.get("ementa") or "").upper()[:150], autojunk=False).ratio() >= 0.7):
+            l["numero"], l["numero_base"] = str(numero), numero
+            l["titulo"] = _titulo(l["tipo"], l["numero"], l["data_ato"], l["titulo"])
+            return
 
 
 def arrumar_ementas(linhas, catalogo=()):
@@ -247,8 +268,9 @@ def arrumar_ementas(linhas, catalogo=()):
         if numero.isdigit():
             fichas[TIPO_DO_CATALOGO.get(x["tipo"]), int(numero), (x.get("data") or "")[:4]] = x
     for l in linhas:
+        numero_do_catalogo(l, fichas)
         e = RX_PARTIDA.sub(juntar, l["ementa"])
-        if l.pop("mista") or not RX_COMECO.match(e) or e.endswith("…"):
+        if l.pop("mista") or not RX_COMECO.match(e) or e.endswith("…") or l["data_pub"] < ESCANEADO_ATE and RX_BORRAO.search(e):
             e = ementa_do_catalogo(l, fichas) or e
         if RX_SEM_EMENTA.match(e):
             m = RX_ARTIGO_1.search(re.sub(r"\s+", " ", (l["texto"] or "")[:6000]))
@@ -295,10 +317,39 @@ def montar(bancos_anuais, destino):
 def _chave_ato(l):
     """Mesmo ato publicado mais de uma vez (republicação): mesma família, mesmo número, mesmo ano e mesmo ente."""
     fam = FAMILIA.get(NOME_TIPO.get(l["tipo"], ""))
-    if not (fam and l["numero"] and l["data_ato"]):
+    if not (fam and l["numero"]):
         return None
     num = re.sub(r"[^0-9A-Z/]", "", _sem_acento(l["numero"]).upper()).lstrip("0")
-    return fam, num, l["data_ato"][:4], l.get("esfera")
+    return fam, num, (l["data_ato"] or l["data_pub"])[:4], l.get("esfera")
+
+
+def _endereco(l):
+    """O que o endereço fixo da norma traz (site/index.html, eChave): "lei-complementar-265-2018"."""
+    k = _chave_ato(l)
+    return k[:3] if k and l["data_ato"] else None
+
+
+# frases que se repetem em ementas de normas diferentes: não provam que são a mesma
+PALAVRAS_COMUNS = set("""ALTERA ALTERAR ACRESCE ACRESCENTA DISPOSITIVO DISPOSITIVOS DISPOE SOBRE OUTRAS PROVIDENCIAS ESTADO ESTADUAL RORAIMA
+    COMPLEMENTAR DECRETO RESOLUCAO ARTIGO ABRE ABRIR ORCAMENTO VIGENTE CREDITO SUPLEMENTAR REAIS MILHAO MILHOES PARA PELO PELA COMO
+    AMBITO INSTITUI APROVA APROVAR FICA CRIA REDACAO PASSA VIGORAR SEGUINTE JANEIRO FEVEREIRO MARCO ABRIL MAIO JUNHO JULHO AGOSTO
+    SETEMBRO OUTUBRO NOVEMBRO DEZEMBRO""".split())
+
+
+def _mesma_norma(a, b):
+    """Mesmo número no mesmo ano só é republicação se a ementa também for (quase) a mesma: cada conselho tem a sua Resolução
+    nº 1, e o diário às vezes repete por engano o número de uma lei ou de um decreto. Uma ementa dentro da outra também vale:
+    "Parte vetada (...) da Lei nº 556, que dispõe sobre o Plano de Cargos..."."""
+    x, y = sorted((re.sub(r"[^A-Z0-9.,]+", " ", _sem_acento(l["ementa"] or "").upper())[:600] for l in (a, b)), key=len)
+    x = x[:200]
+    datas = bool(a["data_ato"] and b["data_ato"])
+    if len(x) < 25 or not datas and re.match(r"(?:O|A|OS|AS) (?:TRIBUNAL|CONSELHO|COLEGIAD|COMISSAO|PRESIDENT|SECRETARI|DIRETOR|PROCURADOR)", x):
+        return datas  # sem ementa que dê para comparar
+    iguais = sum(m.size for m in SequenceMatcher(None, x, y, autojunk=False).get_matching_blocks() if m.size > 5)
+    if iguais < (0.5 if datas else 0.8) * len(x):  # sem a data do ato, a ementa tem de ser a mesma
+        return False
+    p, q = ({w.strip(".,") for w in re.findall(r"[A-Z]{4,}|\d[\d.,]*", t)} - PALAVRAS_COMUNS for t in (x, y))
+    return not p or len({w for w in p if w in q or w in y}) >= 0.5 * len(p)
 
 
 def deduplicar(linhas):
@@ -307,33 +358,36 @@ def deduplicar(linhas):
     unicas, por_chave = [], {}
     for l in linhas:
         k = _chave_ato(l)
-        if k and k in por_chave:
-            base = por_chave[k]
+        base = next((b for b in por_chave.get(k, ()) if _mesma_norma(b, l)), None) if k else None
+        if base:
             base.setdefault("repub", []).append({"edicao": l["edicao"], "data": l["data_pub"], "pagina": l["pagina"],
                                                  "url": l["url_original"], "copia": l["url_copia"]})
             continue
         if k:
-            por_chave[k] = l
+            por_chave.setdefault(k, []).append(l)
         unicas.append(l)
     return unicas
 
 
 def gravar(linhas, destino, catalogo=()):
+    arrumar_ementas(linhas, catalogo)  # antes de juntar as republicações, que são reconhecidas pela ementa
     linhas = deduplicar(linhas)
-    arrumar_ementas(linhas, catalogo)
     linhas.sort(key=lambda x: x["ordem"])
 
     Path(destino).unlink(missing_ok=True)
     out = sqlite3.connect(destino)
     out.executescript(ESQUEMA)
     indice = {}  # (família, número, ano) -> id ; (família, número) -> [ids]
+    enderecos = Counter(map(_endereco, linhas))
+    enderecos[None] = 0
     for i, l in enumerate(linhas, 1):
         l["id"] = i
-        out.execute("INSERT INTO normas VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        out.execute("INSERT INTO normas VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                     (i, l["ano"], l["tipo"], l["titulo"], l["numero"], l["numero_base"], l["data_ato"],
                      l["data_pub"], l["ementa"], l["orgao"], l["edicao"], l["pagina"], l["url_original"],
                      l["url_copia"], json.dumps(l["repub"], ensure_ascii=False) if l.get("repub") else None,
-                     l.get("veiculo"), l.get("observacao"), l.get("situacao"), l.get("esfera")))
+                     l.get("veiculo"), l.get("observacao"), l.get("situacao"), l.get("esfera"),
+                     1 if enderecos[_endereco(l)] > 1 else None))
         out.execute("INSERT INTO textos VALUES (?,?)", (i, l["texto"]))
         fam = FAMILIA.get(NOME_TIPO.get(l["tipo"], ""))
         if fam and l["numero_base"] is not None and not l.get("esfera"):  # "Lei nº 255" é a do Estado, não a de um município

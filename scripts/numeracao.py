@@ -17,8 +17,8 @@ Como funciona
    logo depois do último número do ano anterior.
 4. Cada número que falta na faixa recebe uma situação:
    - "sem_diarios": a data provável cai num período em que o acervo não tem diários;
-   - "leitura_insuficiente": o ano tem leitura fraca (menos de 60% dos decretos -E reconhecidos, diários antigos
-     escaneados). Listar cada número desses anos seria ruído;
+   - "leitura_insuficiente": o ano tem leitura fraca (menos de 60% dos decretos -E reconhecidos ou, até 2005, quando os
+     diários são escaneados, menos de 90%). Listar cada número desses anos seria ruído;
    - "fora_do_doe": consta de fonte oficial externa como publicada em outro veículo (ex.: lei promulgada pela
      Assembleia e publicada no Diário da ALE), conforme config/publicacoes_externas.csv;
    - "nao_localizado": o acervo tem os diários do período e o ato não foi achado. Esta é a lista que vale procurar
@@ -42,6 +42,8 @@ SERIES = {
 CONTINUAS = ("E", "lei", "lc")
 NOME = {"E": "Decreto {n}-E", "P": "Decreto {n}-P", "lei": "Lei {n}", "lc": "Lei Complementar {n}"}
 COBERTURA_MINIMA = 0.6  # só para decretos -E e -P: abaixo disso o ano tem leitura insuficiente
+# diários escaneados (até 2005): o número impresso muitas vezes não dá para ler, e o decreto está lá
+ESCANEADOS_ATE, COBERTURA_ESCANEADOS = 2005, 0.9
 BURACO_SEM_DIARIOS = 10  # dias seguidos sem edição no acervo
 RX_CPF = re.compile(r"\d{3}\.?\d{3}\.?\d{3}-?\d{2}|[*X]{3}\.\d{3}\.\d{3}-[*X\d]{2}")
 
@@ -157,7 +159,7 @@ def calcular(linhas, datas_edicoes, ano_min=1998, ano_max=None, externas=()):
                 falta = [n for n in range(lo, hi + 1) if n not in presentes_serie]
                 total = hi - lo + 1
                 cob = 1 - len(falta) / total
-                fraca = serie in ("E", "P") and cob < COBERTURA_MINIMA
+                fraca = serie in ("E", "P") and cob < (COBERTURA_ESCANEADOS if ano <= ESCANEADOS_ATE else COBERTURA_MINIMA)
                 anc_n = [n for _, n in cad]
                 cont = {"sem_diarios": 0, "leitura_insuficiente": 0, "nao_localizado": 0, "fora_do_doe": 0}
                 for n in falta:
