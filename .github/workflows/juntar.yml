@@ -1,0 +1,59 @@
+# Temporário: junta as leituras já feitas com o programa de hoje do ramo paginas-sem-texto e grava os textos no ramo "imagens-dados".
+name: Juntar as leituras
+on:
+  push:
+    branches: [prova-leitores]
+permissions:
+  contents: write
+  actions: read
+env:
+  LEITURAS: "53263863055"
+  OUTROS: "53277617467"
+  PARTE9: "53289026272"
+jobs:
+  combinar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: paginas-sem-texto}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q pymupdf==1.28.2
+      - uses: actions/download-artifact@v4
+        with: {pattern: "imagens-*", path: primeiras, merge-multiple: true, run-id: "${{ env.LEITURAS }}", github-token: "${{ github.token }}"}
+      - uses: actions/download-artifact@v4
+        with: {pattern: "reforco-*", path: reforcadas, merge-multiple: true, run-id: "${{ env.OUTROS }}", github-token: "${{ github.token }}"}
+      - uses: actions/download-artifact@v4
+        with: {pattern: "reforco-9-*", path: reforcadas, merge-multiple: true, run-id: "${{ env.PARTE9 }}", github-token: "${{ github.token }}"}
+      - run: ls reforcadas | wc -l && python scripts/paginas_imagem.py combinar primeiras reforcadas textos
+      - name: Páginas com imagem que continuam sem texto novo
+        run: |
+          python - <<'PY'
+          import glob, json, lzma, sys
+          sys.path.insert(0, "scripts")
+          import releitura as R, paginas_imagem as P
+          com = set()
+          for a in glob.glob("textos/*.xz"):
+              com |= {(r["a"], r["p"]) for r in map(json.loads, lzma.open(a, "rt", encoding="utf-8"))}
+          with open("textos/sem-texto-novo.tsv", "w", encoding="utf-8") as f:
+              for a in sorted(glob.glob("reforcadas/*.xz")):
+                  for reg in map(json.loads, lzma.open(a, "rt", encoding="utf-8")):
+                      if (reg["a"], reg["p"]) in com: continue
+                      for z in reg["z"] or [None]:
+                          t = P.limpar(R.texto(P.linhas_da_zona(z["l"], R.fitz().Rect(z["r"]), z["g"]))) if z else ""
+                          x0, y0, x1, y1 = z["r"] if z else (0, 0, 0, 0)
+                          f.write("\t".join(map(str, (reg["a"], reg["p"], int(reg["v"]), reg.get("erro", ""), round((x1 - x0) * (y1 - y0) / 5000), z["dpi"] if z else 0, z["ac"] if z else 0, *R.qualidade(t), t[:300].replace("\n", " / ").replace("\t", " ")))) + "\n")
+          PY
+          wc -l textos/sem-texto-novo.tsv
+      - name: Gravar no ramo de dados
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan dados-novos
+          git rm -rfq --cached .
+          git add -f textos/textos-*.jsonl.xz textos/sem-texto-novo.tsv
+          git commit -qm "Textos das páginas com imagem (execução $GITHUB_RUN_ID, programa ${GITHUB_SHA::7})"
+          git push -f origin dados-novos:refs/heads/imagens-dados
