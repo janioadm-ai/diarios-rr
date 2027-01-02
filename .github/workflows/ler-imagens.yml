@@ -144,9 +144,12 @@ jobs:
 
   combinar:
     needs: [partes, reforcar]
-    if: always() && needs.partes.result == 'success' && needs.reforcar.result == 'success'
+    if: always() && needs.partes.result == 'success' && needs.reforcar.result != 'cancelled'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
+    permissions:
+      contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -155,10 +158,17 @@ jobs:
       - run: pip install -q pymupdf==1.28.2
       - uses: actions/download-artifact@v4
         with:
-          pattern: reforco-*
-          path: leituras
+          pattern: imagens-*
+          path: primeiras
           merge-multiple: true
-      - run: python scripts/paginas_imagem.py combinar leituras textos
+          run-id: ${{ needs.partes.outputs.leituras_de || github.run_id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: reforco-*
+          path: reforcadas
+          merge-multiple: true
+      - run: python scripts/paginas_imagem.py combinar primeiras reforcadas textos   # se um reforço falhou, vale a primeira leitura
       - name: Gravar no ramo de dados
         run: |
           git config user.name "github-actions[bot]"

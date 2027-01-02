@@ -449,18 +449,27 @@ def _texto_pronto(linha):
             "ac": min((z["ac"] for z in reg["z"]), default=0), "texto": t} if t != reg["d"] else None
 
 
-def combinar(pasta, saida):
-    """Junta as leituras de PASTA/imagens-*.jsonl.xz e grava SAIDA/textos-AAAA.jsonl.xz: o texto completo de cada página que ganhou
-    alguma coisa, no formato que scripts/releitura.py aplica nos bancos."""
+def combinar(primeiras, reforcadas, saida):
+    """Junta as leituras (imagens-*.jsonl.xz das duas pastas; a reforçada vale mais que a primeira da mesma página) e grava
+    SAIDA/textos-AAAA.jsonl.xz: o texto completo de cada página que ganhou alguma coisa, no formato que scripts/releitura.py aplica
+    nos bancos."""
     import json
     import lzma
     import os
     from multiprocessing import Pool
 
     def linhas():
-        for arq in sorted(Path(pasta).glob("imagens-*.jsonl.xz")):
-            with lzma.open(arq, "rt", encoding="utf-8") as f:
-                yield from f
+        ja = set()
+        for pasta in (reforcadas, primeiras):
+            antes = len(ja)
+            for arq in sorted(Path(pasta).glob("imagens-*.jsonl.xz")):
+                with lzma.open(arq, "rt", encoding="utf-8") as f:
+                    for linha in f:
+                        pagina = (reg := json.loads(linha))["a"], reg["p"]
+                        if pagina not in ja:
+                            ja.add(pagina)
+                            yield linha
+            print(f"{pasta}: {len(ja) - antes} páginas aproveitadas", flush=True)
 
     Path(saida).mkdir(parents=True, exist_ok=True)
     por_ano, lidas = collections.defaultdict(list), 0

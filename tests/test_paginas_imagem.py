@@ -155,6 +155,32 @@ class Tabela(unittest.TestCase):
         self.assertEqual(len(linhas), len(self.LINHAS))
 
 
+class Acervo(unittest.TestCase):
+    """A leitura do acervo inteiro: a leitura reforçada vale mais, e o que o reforço não fez fica com a primeira leitura."""
+
+    def test_reforco_que_faltou_nao_derruba_o_resto(self):
+        import contextlib
+        import io
+        import json
+        import lzma
+        reg = lambda p, texto: json.dumps({"a": "DOE_29-12-2026.pdf", "p": p, "d": CABECALHO, "v": True, "z": [
+            {"r": [40, 80, 555, 700], "dpi": 200, "g": 0, "m": "", "c": [CABECALHO], "ac": 1.0, "l": {"pp200": palavras(texto), "pp300": palavras(texto)}}]})
+        with tempfile.TemporaryDirectory() as pasta:
+            pasta = Path(pasta)
+            for nome, linhas in (("primeiras/imagens-01", [reg(1, "Ginasio de esportes"), reg(2, "Reforma da escola estadual em Mucajaí")]),
+                                 ("reforcadas/imagens-01-1", [reg(1, "Ginásio de esportes em Caracaraí")])):
+                (pasta / nome).parent.mkdir()
+                with lzma.open(f"{pasta / nome}.jsonl.xz", "wt", encoding="utf-8") as f:
+                    f.write("\n".join(linhas) + "\n")
+            with contextlib.redirect_stdout(io.StringIO()):
+                P.combinar(pasta / "primeiras", pasta / "reforcadas", pasta / "textos")
+            with lzma.open(pasta / "textos/textos-2026.jsonl.xz", "rt", encoding="utf-8") as f:
+                textos = {r["p"]: r["texto"] for r in map(json.loads, f)}
+        self.assertEqual(sorted(textos), [1, 2])
+        self.assertIn("Ginásio de esportes em Caracaraí", textos[1])
+        self.assertIn("Reforma da escola estadual em Mucajaí", textos[2])
+
+
 class Edicao(unittest.TestCase):
     """O robô diário: a edição sai com o texto das imagens, e um defeito numa imagem não derruba a edição."""
 
