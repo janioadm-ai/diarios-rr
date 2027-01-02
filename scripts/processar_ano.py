@@ -43,7 +43,7 @@ RX_PERIGO = re.compile(r"/S\s*/(?:JavaScript|Launch|SubmitForm|ImportData)\b|/JS
 
 DIAS_RECENTES = 10  # dias recentes conferidos pelo endereço padrão, além da lista do mês
 MUITAS_IMAGENS = 40           # páginas; acima disto a edição entra já, só com o texto digital, e as imagens ficam para a execução seguinte
-IMAGENS_DESDE = "2026-12-31"  # as imagens das edições de antes deste dia foram lidas de uma vez ("Ler páginas com imagem")
+ROBO_NOVO_DESDE = "2026-12-31"  # edição a partir deste dia que entrou pelo robô antigo (sem "imagens" no manifesto) é lida de novo
 
 
 def log(*a):
@@ -194,8 +194,7 @@ def completar_imagens(con, classif, sessao, manifesto, pasta, ate):
     O texto que já está no banco não muda; entra só o que estava na imagem. ate: hora em que não se começa mais nenhuma."""
     mudou = 0
     for url, v in sorted(manifesto.items(), key=lambda kv: str(kv[1].get("data", ""))):
-        imagens = v.get("imagens", "faltam" if str(v.get("data", "")) >= IMAGENS_DESDE else 0)
-        if v.get("status") != "ok" or imagens != "faltam" or v.get("tentativas", 0) >= 5:
+        if v.get("status") != "ok" or v.get("imagens") != "faltam" or v.get("tentativas", 0) >= 5:
             continue
         if time.time() > ate:
             log("  ainda há edição com imagens por ler: fica para a próxima execução")
@@ -292,7 +291,8 @@ def main():
         links += [(data_do_link(u, ano, mes), u) for u in achados]
     links = sorted(set(links))
 
-    novos = [(d, u) for d, u in links if manifesto.get(u, {}).get("status") != "ok"]
+    lida = lambda d, m: m.get("status") == "ok" and ("imagens" in m or str(d) < ROBO_NOVO_DESDE)
+    novos = [(d, u) for d, u in links if not lida(d, manifesto.get(u, {}))]
     log(f"Total no ano: {len(links)} | novos para processar: {len(novos)}")
 
     usados = {v.get("arquivo") for v in manifesto.values()}

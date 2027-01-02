@@ -896,21 +896,28 @@ def aplicar(banco, textos):
     """Troca o texto das páginas relidas no banco do ano, refaz os filtros e a busca. Grava BANCO.mudou com o nº de páginas."""
     import sqlite3
     sys.path.insert(0, str(Path(__file__).parent))
-    from comum import Classificador
-    from paginas_imagem import faixas, paginas_de
+    from comum import LIGADURAS, Classificador
+    from paginas_imagem import encaixar, faixas, paginas_de
     con, cl = sqlite3.connect(banco), Classificador()
     mudou, ficou, sem, editadas, com_imagem = 0, 0, 0, set(), collections.defaultdict(set)
+    coladas = con.execute("SELECT id, texto FROM conteudo WHERE texto GLOB ?", (f"*[{''.join(map(chr, LIGADURAS))}]*",)).fetchall()
+    con.executemany("UPDATE conteudo SET texto = ? WHERE id = ?", [(t.translate(LIGADURAS), i) for i, t in coladas])
     with lzma.open(textos, "rt", encoding="utf-8") as f:
         for reg in map(json.loads, f):
-            achado = con.execute("SELECT c.id, c.texto, m.edicao_id FROM edicoes e JOIN meta m ON m.edicao_id = e.id "
+            achado = con.execute("SELECT c.id, c.texto, m.edicao_id, e.ocr FROM edicoes e JOIN meta m ON m.edicao_id = e.id "
                                  "JOIN conteudo c ON c.id = m.id WHERE e.arquivo = ? AND m.pagina = ?", (reg["a"], reg["p"])).fetchone()
             if not achado:
                 sem += 1
                 continue
-            ident, atual, edicao = achado
+            ident, atual, edicao, ocr = achado
             if reg["t"] == "escaneada":
                 editadas.add(edicao)
-            novo = texto_final(reg["t"], atual or "", reg["texto"])
+            if reg["t"] == "imagem":  # imagem colada num diário digital (scripts/paginas_imagem.py): o texto de hoje não muda nem uma
+                # letra, e o das imagens entra no lugar delas. Página já feita, ou lida inteira pelo OCR antigo, fica como está.
+                feita = reg["p"] in paginas_de(ocr) or qualidade(atual or "")[0] > reg["antes"][0] + 20
+                novo = atual if feita else encaixar(atual or "", [([a.translate(LIGADURAS) for a in ancoras], t) for ancoras, t in reg["partes"]])
+            else:
+                novo = texto_final(reg["t"], atual or "", reg["texto"].translate(LIGADURAS))
             if novo == atual:
                 ficou += 1
                 continue
@@ -927,14 +934,15 @@ def aplicar(banco, textos):
         con.execute("UPDATE edicoes SET ocr = ? WHERE id = ? AND ocr <> 1",
                     (faixas(paginas | paginas_de(con.execute("SELECT ocr FROM edicoes WHERE id = ?", (e,)).fetchone()[0])), e))
     con.commit()
-    if mudou or marcadas > 0:
+    if mudou or marcadas > 0 or coladas:
         con.execute("INSERT INTO busca(busca) VALUES('rebuild')")
         con.execute("INSERT INTO busca(busca) VALUES('optimize')")
         con.commit()
         con.execute("VACUUM")
     con.close()
-    print(f"{Path(banco).name}: {mudou} página(s) com texto novo, {ficou} com o texto que já estava, {sem} fora do banco")
-    Path(f"{banco}.mudou").write_text(str(mudou + max(marcadas, 0)))
+    print(f"{Path(banco).name}: {mudou} página(s) com texto novo, {ficou} com o texto que já estava, {sem} fora do banco, "
+          f"{len(coladas)} com letra colada separada")
+    Path(f"{banco}.mudou").write_text(str(mudou + max(marcadas, 0) + len(coladas)))
 
 
 if __name__ == "__main__":

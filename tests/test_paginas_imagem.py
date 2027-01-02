@@ -1,4 +1,9 @@
 """Testes da leitura do que é publicado como imagem dentro do diário digital (scripts/paginas_imagem.py)."""
+import contextlib
+import io
+import json
+import lzma
+import sqlite3
 import sys
 import tempfile
 import unittest
@@ -141,6 +146,13 @@ class Texto(unittest.TestCase):
         self.assertTrue(P.serve("PORTARIA Nº 29 O COMANDANTE GERAL DO CORPO DE BOMBEIROS MILITAR DO ESTADO DE RORAIMA resolve designar os militares abaixo", False))
         self.assertTrue(P.serve("TOTAL 1.588.688,00 750.000,00 99.999.099 39.901 20.601 0000 1.500 3.3.50.41 9999 2179 10.301.078 20", False))
 
+    def test_anuncio_repetido_nao_entra(self):
+        colagem = "EDITAL DELICIA 20 anos ATUREZA: Toñada de Preços n9 357 documentando ESPÉCIE: MATERIAL PERMANENTE OBJETO A presente Tomada de a nossa história."
+        site = "SITE DO SERVIDOR PÚBLICO ESTADUAL. Nele você tem acesso a: >> Contra Cheque >> Cédula C >> Calendário de Pagamento >> Legislação"
+        for texto in (colagem, site):
+            self.assertFalse(P.serve(texto, True) or P.serve(texto, False))
+        self.assertTrue(P.serve("O museu vem documentando a vida no lavrado desde a criação do Estado, em 1988, com fotografias e entrevistas.", True))
+
     def test_timbre_e_carimbo_numa_pagina_com_texto_ficam_de_fora(self):
         digital = "PROJETO DE LEI que estima a receita e fixa a despesa do Estado de Roraima AUTORIA Deputada Ângela Águida"
         timbre = 'ASSEMBLEIA LEGISLATIVA DO ESTADO DE RORAIMA "Amazônia: Patrimônio dos Brasileiros" Roraima Assembleia Legislativa O Poder do Povo'
@@ -180,29 +192,55 @@ class Tabela(unittest.TestCase):
 
 
 class Acervo(unittest.TestCase):
-    """A leitura do acervo inteiro: a leitura reforçada vale mais, e o que o reforço não fez fica com a primeira leitura."""
+    """A leitura do acervo inteiro: junta as leituras e encaixa o resultado no texto que estiver no banco."""
+
+    def gravar(self, arq, linhas):
+        arq.parent.mkdir(exist_ok=True)
+        with lzma.open(arq, "wt", encoding="utf-8") as f:
+            f.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in linhas)
 
     def test_reforco_que_faltou_nao_derruba_o_resto(self):
-        import contextlib
-        import io
-        import json
-        import lzma
-        reg = lambda p, texto: json.dumps({"a": "DOE_29-12-2026.pdf", "p": p, "d": CABECALHO, "v": True, "z": [
-            {"r": [40, 80, 555, 700], "dpi": 200, "g": 0, "m": "", "c": [CABECALHO], "ac": 1.0, "l": {"pp200": palavras(texto), "pp300": palavras(texto)}}]})
-        with tempfile.TemporaryDirectory() as pasta:
+        reg = lambda p, texto: {"a": "DOE_29-12-2026.pdf", "p": p, "d": CABECALHO, "v": True, "z": [
+            {"r": [40, 80, 555, 700], "dpi": 200, "g": 0, "m": "", "c": [CABECALHO], "ac": 1.0, "l": {"pp200": palavras(texto), "pp300": palavras(texto)}}]}
+        with tempfile.TemporaryDirectory() as pasta, contextlib.redirect_stdout(io.StringIO()):
             pasta = Path(pasta)
-            for nome, linhas in (("primeiras/imagens-01", [reg(1, "Ginasio de esportes"), reg(2, "Reforma da escola estadual em Mucajaí")]),
-                                 ("reforcadas/imagens-01-1", [reg(1, "Ginásio de esportes em Caracaraí")])):
-                (pasta / nome).parent.mkdir()
-                with lzma.open(f"{pasta / nome}.jsonl.xz", "wt", encoding="utf-8") as f:
-                    f.write("\n".join(linhas) + "\n")
-            with contextlib.redirect_stdout(io.StringIO()):
-                P.combinar(pasta / "primeiras", pasta / "reforcadas", pasta / "textos")
+            self.gravar(pasta / "primeiras/imagens-01.jsonl.xz", [reg(1, "Ginasio de esportes"), reg(2, "Reforma da escola estadual em Mucajaí")])
+            self.gravar(pasta / "reforcadas/imagens-01-1.jsonl.xz", [reg(1, "Ginásio de esportes em Caracaraí")])
+            P.combinar(pasta / "primeiras", pasta / "reforcadas", pasta / "textos")
             with lzma.open(pasta / "textos/textos-2026.jsonl.xz", "rt", encoding="utf-8") as f:
-                textos = {r["p"]: r["texto"] for r in map(json.loads, f)}
-        self.assertEqual(sorted(textos), [1, 2])
-        self.assertIn("Ginásio de esportes em Caracaraí", textos[1])
-        self.assertIn("Reforma da escola estadual em Mucajaí", textos[2])
+                partes = {r["p"]: r["partes"] for r in map(json.loads, f)}
+        self.assertEqual(partes, {1: [[[CABECALHO], "Ginásio de esportes em Caracaraí"]], 2: [[[CABECALHO], "Reforma da escola estadual em Mucajaí"]]})
+
+    def test_aplicar_encaixa_uma_vez_so(self):
+        digital = "ANEXO I\nFicam nomeados os servidores abaixo:\nBoa Vista, 29 de dezembro de 2026"
+        escaneada = "Texto que o OCR antigo tirou da página inteira, " + "com muitas palavras, " * 12
+        with tempfile.TemporaryDirectory() as pasta, contextlib.redirect_stdout(io.StringIO()):
+            banco, textos = Path(pasta) / "doe-2026.sqlite", Path(pasta) / "textos-2026.jsonl.xz"
+            con = sqlite3.connect(banco)
+            con.executescript("""
+                CREATE TABLE edicoes(id INTEGER PRIMARY KEY, data TEXT, arquivo TEXT, ocr INTEGER DEFAULT 0);
+                CREATE TABLE meta(id INTEGER PRIMARY KEY, edicao_id INTEGER, pagina INTEGER, data TEXT, orgaos TEXT, areas TEXT, categorias TEXT, tipos TEXT);
+                CREATE TABLE conteudo(id INTEGER PRIMARY KEY, texto TEXT);
+                CREATE VIRTUAL TABLE busca USING fts5(texto, content='conteudo', content_rowid='id');
+                INSERT INTO edicoes VALUES (1, '2026-12-29', 'DOE_29-12-2026.pdf', 0);
+                INSERT INTO meta(id, edicao_id, pagina) VALUES (1, 1, 1), (2, 1, 2), (3, 1, 3);""")
+            con.executemany("INSERT INTO conteudo VALUES (?, ?)", [(1, digital), (2, escaneada), (3, "Diário Oﬁcial")])
+            con.execute("INSERT INTO busca(busca) VALUES ('rebuild')")
+            con.commit()
+            con.close()
+            self.gravar(textos, [{"a": "DOE_29-12-2026.pdf", "p": p, "t": "imagem", "antes": [n, n], "depois": [0, 0], "ac": 1,
+                                  "partes": [[["Ficam nomeados os servidores abaixo:"], "1. ESTELA BARROS ASSISTENTE"]]} for p, n in ((1, 12), (2, 3))])
+            for vez in (1, 2):
+                R.aplicar(banco, textos)
+                con = sqlite3.connect(banco)
+                um, dois, tres = (t for (t,) in con.execute("SELECT texto FROM conteudo ORDER BY id"))
+                self.assertEqual(um, digital.replace("abaixo:", "abaixo:\n1. ESTELA BARROS ASSISTENTE"))
+                self.assertEqual((dois, tres), (escaneada, "Diário Oficial"))  # a já lida inteira não muda; a letra colada se separa
+                self.assertEqual(con.execute("SELECT ocr FROM edicoes").fetchone()[0], "p1")
+                self.assertEqual(con.execute("SELECT rowid FROM busca WHERE busca MATCH 'estela'").fetchall(), [(1,)])
+                self.assertEqual(con.execute("SELECT rowid FROM busca WHERE busca MATCH 'oficial'").fetchall(), [(3,)])
+                con.close()
+                self.assertEqual(Path(f"{banco}.mudou").read_text(), "2" if vez == 1 else "0")
 
 
 class Edicao(unittest.TestCase):

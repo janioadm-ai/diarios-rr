@@ -3,6 +3,7 @@
 #
 # Roda sozinho quando config/releitura.json muda na versão principal: troca o texto das páginas nos bancos dos anos da lista
 # "aplicar" e publica o site. Rodar de novo não muda nada (o texto novo só entra se for melhor que o que está lá).
+# Nos anos da lista "reextrair", antes disso tira de novo o texto digital dos PDFs guardados (scripts/reextrair_ano.py).
 #
 # Para ler as escaneadas outra vez (só se um dia houver um leitor melhor): Actions > Reler páginas escaneadas > Run workflow,
 # etapa "ler". Leva umas 4 horas e não toca no site: grava os textos no ramo "releitura-dados", para conferência. Depois é só
@@ -34,6 +35,7 @@ jobs:
       partes: ${{ steps.calc.outputs.partes }}
       anos: ${{ steps.calc.outputs.anos }}
       aplicar: ${{ steps.calc.outputs.aplicar }}
+      reextrair: ${{ steps.calc.outputs.reextrair }}
       leituras_de: ${{ steps.calc.outputs.leituras_de }}
     steps:
       - uses: actions/checkout@v4
@@ -45,6 +47,7 @@ jobs:
           print("partes=" + json.dumps([{"ano": a, "parte": p, "partes": n} for a, n in c["anos"].items() for p in range(1, n + 1)]))
           print("anos=" + json.dumps(list(c["anos"])))
           print("aplicar=" + json.dumps(c["aplicar"]))
+          print("reextrair=" + json.dumps(c["reextrair"]))
           print("leituras_de=" + str(c["leituras_de"]))
           PY
 
@@ -54,7 +57,7 @@ jobs:
     if: github.event_name == 'push' || inputs.etapa == 'aplicar'
     name: Aplicar ${{ matrix.ano }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       max-parallel: 5
@@ -82,11 +85,19 @@ jobs:
           done
           # ramo de dados já apagado: a cópia guardada no acervo
           [ -s "trabalho/textos-relidos-$ANO.jsonl.xz" ] || gh release download "acervo-$ANO" -p "textos-relidos-$ANO.jsonl.xz" -D trabalho
+      - name: Tirar de novo o texto digital dos PDFs
+        if: contains(fromJson(needs.partes.outputs.reextrair), matrix.ano)
+        run: |
+          pip install -q -r requirements.txt
+          gh release download "acervo-$ANO" -p "DOE_*.pdf" -D trabalho/pdfs
+          python scripts/reextrair_ano.py "trabalho/doe-$ANO.sqlite" trabalho/pdfs
+          mv "trabalho/doe-$ANO.sqlite.mudou" trabalho/relidas
       - name: Trocar o texto
         run: python scripts/releitura.py aplicar "trabalho/doe-$ANO.sqlite" "trabalho/textos-relidos-$ANO.jsonl.xz"
       - name: Guardar no acervo (se mudou)
         run: |
-          [ "$(cat "trabalho/doe-$ANO.sqlite.mudou")" != "0" ] || { echo "Nada mudou."; exit 0; }
+          touch trabalho/relidas
+          [ "$(cat "trabalho/doe-$ANO.sqlite.mudou" trabalho/relidas | tr -d 0)" ] || { echo "Nada mudou."; exit 0; }
           gh release upload "acervo-$ANO" --clobber "trabalho/textos-relidos-$ANO.jsonl.xz" "trabalho/doe-$ANO.sqlite"
 
   publicar:

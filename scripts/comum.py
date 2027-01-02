@@ -107,11 +107,20 @@ def achar_edicao(texto_primeira_pagina: str):
 
 RX_ESPACOS = re.compile(r"[ \t]{2,}")
 RX_ESPACO_FIM = re.compile(r"[ \t]+\n")
+LIGADURAS = str.maketrans({"ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl"})  # quem procura "oficial" não acharia "oﬁcial"
 
 
 def compactar(texto: str) -> str:
-    """Tira espaços de alinhamento do layout (o texto fica ~30% menor; a busca não muda)."""
-    return RX_ESPACOS.sub(" ", RX_ESPACO_FIM.sub("\n", texto)).strip()
+    """Tira espaços de alinhamento do layout (o texto fica ~30% menor; a busca não muda) e separa as letras coladas."""
+    return RX_ESPACOS.sub(" ", RX_ESPACO_FIM.sub("\n", texto.translate(LIGADURAS))).strip()
+
+
+def tirar_selo(page):
+    """O selo "IMPRENSA OFICIAL 1944" do rodapé, de 2024 em diante, cai por cima das últimas linhas da página, e o texto saía
+    misturado: "DecretoIMPRENSAnº". Apaga o selo na cópia aberta do PDF; o arquivo não muda."""
+    for fonte in page.get_fonts(full=True):
+        if "UnitSlabPro" in fonte[3] and fonte[6]:  # fonte que só o selo usa; fonte[6] = o desenho em que ela aparece
+            page.parent.update_stream(fonte[6], b" ")
 
 
 def texto_pagina(page) -> str:
@@ -122,6 +131,7 @@ def texto_pagina(page) -> str:
     lê-se a esquerda inteira e depois a direita, faixa por faixa (faixas separadas pelos blocos que
     ocupam a largura toda, como títulos e tabelas). Páginas de coluna única seguem a leitura normal.
     """
+    tirar_selo(page)
     W = page.rect.width
     blocos = [b for b in page.get_text("blocks") if b[6] == 0 and b[4].strip()]
     if blocos:

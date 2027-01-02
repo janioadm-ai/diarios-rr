@@ -273,6 +273,9 @@ def limpar(texto):
 
 SELO = 12  # menos palavras novas que isto numa página com texto é logotipo, timbre ou assinatura
 CARIMBO = re.compile(r"(?i)assinado\s+eletronicamente")  # assinatura eletrônica do SEI, umas 50 palavras
+# dois anúncios repetidos em 350 páginas de 2008 a 2015: uma colagem de diários antigos ("20 anos documentando a nossa história"),
+# que viraria ato de mentira, e o do site do servidor
+ANUNCIO = re.compile(r"(?i)documentando[\s\S]*nossa\s+hist|nossa\s+hist[\s\S]*documentando|anos\s+1988/2008|nele\s+voc[eê]\s+tem\s+acesso")
 
 
 def serve(texto, vazia, digital=""):
@@ -280,7 +283,7 @@ def serve(texto, vazia, digital=""):
     timbre do órgão e o carimbo de assinatura eletrônica: não trazem nada, e a página ganharia à toa o aviso de leitura por imagem."""
     total, boas = R.qualidade(texto)
     numeros = len(re.findall(r"\d[\d.,/-]*\d", texto))
-    if boas < 0.55 * total and numeros <= total:
+    if boas < 0.55 * total and numeros <= total or len(texto.split()) < 300 and ANUNCIO.search(texto):
         return False
     if vazia:
         return total + numeros >= 3
@@ -341,17 +344,14 @@ def procurar(pdf):
     return fora
 
 
-def texto_da_pagina(reg, ia=None):
-    """Texto final da página: o digital, com o que foi lido nas imagens no lugar delas. ia: {nº da zona: texto corrigido}."""
+def partes_da_pagina(reg):
+    """[(âncoras, texto)] do que foi lido em cada imagem da página e é texto de verdade."""
     partes = []
-    for n, z in enumerate(reg["z"]):
-        t = (ia or {}).get(n)
-        if t is None:
-            zona = R.fitz().Rect(z["r"])
-            t = limpar(R.texto(linhas_da_zona(z["l"], zona, z["g"])))
+    for z in reg["z"]:
+        t = limpar(R.texto(linhas_da_zona(z["l"], R.fitz().Rect(z["r"]), z["g"])))
         if serve(t, reg["v"], reg["d"]):
             partes.append((z["c"], R.acentuar("\n".join(map(juntar_letras, t.split("\n"))))))
-    return encaixar(reg["d"], partes) if partes else reg["d"]
+    return partes
 
 
 def completar(pdf, textos, tarefas=None):
@@ -367,9 +367,8 @@ def completar(pdf, textos, tarefas=None):
         for reg in pool.imap(ler_pagina, tarefas, chunksize=1):
             lidas += len(reg["z"])
             erro = reg.get("erro", erro)
-            novo = texto_da_pagina(reg)
-            if novo != reg["d"]:
-                textos[reg["p"] - 1] = novo
+            if partes := partes_da_pagina(reg):
+                textos[reg["p"] - 1] = encaixar(reg["d"], partes)
                 mudaram.append(reg["p"])
     if not lidas:
         raise RuntimeError(f"nenhuma imagem pôde ser lida ({erro})")
@@ -460,17 +459,17 @@ def em_duvida(leituras, fatia=1, total=1):
     print("\n".join(sorted(nomes)))
 
 
-def _texto_pronto(linha):
+def _partes_prontas(linha):
     import json
     reg = json.loads(linha)
-    t = texto_da_pagina(reg)
-    return {"a": reg["a"], "p": reg["p"], "t": "imagem", "antes": R.qualidade(reg["d"]), "depois": R.qualidade(t),
-            "ac": min((z["ac"] for z in reg["z"]), default=0), "texto": t} if t != reg["d"] else None
+    partes = partes_da_pagina(reg)
+    return {"a": reg["a"], "p": reg["p"], "t": "imagem", "antes": R.qualidade(reg["d"]), "depois": R.qualidade(encaixar(reg["d"], partes)),
+            "ac": min(z["ac"] for z in reg["z"]), "partes": partes} if partes else None
 
 
 def combinar(primeiras, reforcadas, saida):
     """Junta as leituras (imagens-*.jsonl.xz das duas pastas; a reforçada vale mais que a primeira da mesma página) e grava
-    SAIDA/textos-AAAA.jsonl.xz: o texto completo de cada página que ganhou alguma coisa, no formato que scripts/releitura.py aplica
+    SAIDA/textos-AAAA.jsonl.xz: o que foi lido em cada página que ganhou alguma coisa, no formato que scripts/releitura.py aplica
     nos bancos."""
     import json
     import lzma
@@ -493,7 +492,7 @@ def combinar(primeiras, reforcadas, saida):
     Path(saida).mkdir(parents=True, exist_ok=True)
     por_ano, lidas = collections.defaultdict(list), 0
     with Pool(os.cpu_count()) as pool:
-        for reg in pool.imap_unordered(_texto_pronto, linhas(), chunksize=8):
+        for reg in pool.imap_unordered(_partes_prontas, linhas(), chunksize=8):
             lidas += 1
             if reg:
                 por_ano[reg["a"][10:14]].append(reg)
