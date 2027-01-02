@@ -1,5 +1,5 @@
 # Temporário: junta as leituras já feitas com o programa de hoje do ramo paginas-sem-texto e grava os textos no ramo "imagens-dados".
-# (execução 2: textos guardados em partes, para encaixar no texto digital que estiver no banco)
+# (execução 3: ato parecido com outro da mesma página também entra)
 name: Juntar as leituras
 on:
   push:
