@@ -134,8 +134,8 @@ banco de cada ano. Três peças cuidam disso:
 - Se o site oficial mudar o endereço dos arquivos, o coletor tenta um plano B automático (testa `doe-AAAAMMDD.pdf` dia a dia). Mesmo assim, pode precisar de ajuste.
 - Meses sem diário no site oficial simplesmente ficam vazios no acervo.
 - Até 2005, quase todo o diário é página escaneada. O texto vem da combinação de cinco leituras de cada página
-  (`scripts/releitura.py`): uns 94% das palavras saem certas, contra 84% da leitura original, e o resto depende do papel. Quando o
-  número do ato não dá para ler, o título mostra "(ilegível)".
+  (`scripts/releitura.py`). De 1998 a 2002, os anos piores, uns 94% das palavras saem certas, contra 84% da leitura original; o
+  resto depende do papel. Quando o número do ato não dá para ler, o título mostra "(ilegível)".
 
 ## Testes do extrator
 
