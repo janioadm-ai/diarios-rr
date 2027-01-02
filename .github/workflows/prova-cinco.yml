@@ -1,0 +1,31 @@
+# Temporário: lê as cinco edições sorteadas para o teste da versão de leitura. Não toca no site nem no acervo.
+name: Teste da versão de leitura
+on:
+  push:
+    branches: [prova-leitores]
+permissions:
+  contents: read
+jobs:
+  preparar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    outputs:
+      partes: ${{ steps.lista.outputs.partes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - id: lista
+        run: python -c "import json; print('partes=' + json.dumps(list(range(len(json.load(open('config/teste.json'))['partes'])))))" >> "$GITHUB_OUTPUT"
+      - name: Preparar os leitores
+        run: bash scripts/versao_leitura/preparar.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: leitores
+          path: leitores/
+          compression-level: 0
+          retention-days: 7
+          if-no-files-found: error
