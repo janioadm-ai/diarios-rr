@@ -36,6 +36,17 @@ class Republicacao(unittest.TestCase):
                           "outras providências.") for v in ("R$ 942.981,00 (novecentos e quarenta e dois mil reais)", "R$ 50.000,00 (cinquenta mil reais)")]
         self.assertEqual(len(ementario.deduplicar(creditos)), 2)
 
+    def test_numero_de_lei_com_um_algarismo_errado(self):
+        """DOE de 29/08/2003: a Lei nº 392 foi lida como "LEI Nº 3922"."""
+        catalogo = [{"tipo": 2, "numero": n, "ano": 2003, "data": "2003-08-14", "ementa": e} for n, e in (
+            ("392", "Dispõe sobre o plano de cargos e salários dos servidores públicos efetivos do quadro geral."),
+            ("391", "Dispõe sobre o serviço voluntário."))]
+        linhas = [norma("Lei ordinária", "3922", "2003-08-14", "Dispõe sobre o Plano de Cargos e Salários dos Servidores Públicos Efetivos do Quadro Geral."),
+                  norma("Lei ordinária", "3911", "2003-08-14", "Autoriza a doação de imóvel ao Município.")]
+        ementario.arrumar_ementas(linhas, catalogo)
+        self.assertEqual([(l["numero"], l["numero_base"], l["titulo"]) for l in linhas],
+                         [("392", 392, "Lei Ordinária nº 392, de 14 de agosto de 2003"), ("3911", 3911, linhas[1]["titulo"])])
+
     def test_endereco_de_numero_repetido_leva_a_data(self):
         linhas = [norma("Lei complementar", "265", "2018-01-22", "Altera a Lei nº 091, de 10 de novembro de 2005, e dá outras providências."),
                   norma("Lei complementar", "265", "2018-02-07", "Cria a Subcoordenadoria Estadual de Proteção e Defesa Civil."),

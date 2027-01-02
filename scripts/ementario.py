@@ -16,7 +16,7 @@ from difflib import SequenceMatcher
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-from atos import EMENTARIO  # noqa: E402
+from atos import EMENTARIO, _um_algarismo  # noqa: E402
 
 MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro",
          "outubro", "novembro", "dezembro"]
@@ -97,7 +97,7 @@ RX_PAGINA = re.compile(
 RX_MARCA = re.compile(r"^(?:IMPRENSA\s+)?OFICIAL\s+(?=[A-ZÀ-Ý\d])|\s+(?:IMPRENSA\s+)?OFICIAL(?=(?:\s+1944)?$)")
 # daqui em diante não é mais ementa: quem assina ou o expediente do diário
 RX_FIM_EMENTA = re.compile(
-    r"\s*(?:\b[OA0ÒÓ]\s+)?(?:\bGOVERNADORA?\s+D[OAE]\b|\bGOVERNO\s+DO\s+ESTADO\s+DE\s+RORAIMA|\bPRESIDENTE\s+DA\s+ASSEMBL[EÉ]IA|"
+    r"\s*(?:\b[OA0ÒÓ]\s+)?(?:\bO?GOVERNADORA?\s+D[OAE]\b|\bGOVERNO\s+DO\s+ESTADO\s+DE\s+RORAIMA|\bPRESIDENTE\s+DA\s+ASSEMBL[EÉ]IA|"
     r"\bPREFEIT[OA]\s+(?:MUNICIPAL|D[OE])\b|\bC[ÂA]MARA\s+MUNICIPAL,|"
     r"\bESTADO\s+DE\s+RORAIMA\s+(?:DI[ÁA]RIO\s+OFICIAL|SUELY\s+CAMPOS|FRANCISCO\s+DE\s+ASSIS)|\bE\s+S\s+T\s+A\s+D\s+O\b).*$", re.S)
 # palavra com que uma ementa começa: "Dispõe sobre...", "Altera a Lei..."
@@ -116,6 +116,8 @@ RX_CORPO = re.compile(r"\bArt\.?\s*\d+\s*[º°o]?\W+[A-ZÀ-Ý][a-zà-ÿ]|\bCONSI
 # assinatura ou expediente no lugar da ementa
 RX_SEM_EMENTA = re.compile(r"\W*$|(?:Governador|Pal[áa]cio Senador|Secretári[ao]|ANTONIO DENARIUM\W*$|ESTADO DE RORAIMA\b)")
 RX_ARTIGO_1 = re.compile(r"\bArt(?:igo)?\.?\s*1\s*[º°oª]?\W+(?=[A-ZÀ-Ý])[\s\S]{15,260}")
+# sinal no meio da palavra, típico de página escaneada que o leitor não entendeu: "Ppirkbtfifpj íyli)ití«j", "pro\\ idências"
+RX_BORRAO = re.compile(r"[A-Za-zÀ-ÿ][()«»^~{}\\|=]+[A-Za-zÀ-ÿ]|[«»^~{}\\|]")
 # documento ou nome de pessoa (em maiúsculas): esse trecho do ato não vira ementa
 RX_DOCUMENTO = re.compile(r"\bCPF\b|\bRG\b|matr[íi]cula", re.I)
 RX_NOME = re.compile(r"\b[A-ZÀ-Ý]{2,}(?:\s+(?:D[AEO]S?\s+)?[A-ZÀ-Ý]{3,})+\b")
@@ -208,6 +210,9 @@ def _palavras(t):
     return re.findall(r"[a-z0-9]+", _sem_acento(t or ""))
 
 
+ESCANEADO_ATE = "2006"  # até aqui, quase todo diário é página escaneada: o texto tem letra errada
+
+
 def ementa_do_catalogo(l, fichas):
     """Ementa da ficha da Assembleia, só se as palavras e os números dela estiverem, em ordem, no texto do diário.
 
@@ -221,7 +226,22 @@ def ementa_do_catalogo(l, fichas):
     if not b or not RX_COMECO.match(oficial) or not {p for p in b if p.isdigit()} <= set(a):
         return None
     iguais = sum(m.size for m in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks())
-    return oficial if iguais >= 0.85 * len(b) else None
+    return oficial if iguais >= (0.7 if l["data_pub"] < ESCANEADO_ATE else 0.85) * len(b) else None
+
+
+def numero_do_catalogo(l, fichas):
+    """Lei do Estado lida com um algarismo errado ("LEI Nº 3922", de 14/08/2003): se o número não existe no catálogo da
+    Assembleia e uma lei do mesmo dia, com a mesma ementa, difere dele por um algarismo só, vale o número do catálogo."""
+    if (not fichas or l["tipo"] not in TIPO_ALE or l.get("esfera") or not l["numero_base"] or not l["data_ato"]
+            or (l["tipo"], l["numero_base"], l["data_ato"][:4]) in fichas):
+        return
+    lida = _sem_acento(l["ementa"] or "").upper()[:150]
+    for (tipo, numero, ano), x in fichas.items():
+        if (tipo == l["tipo"] and x.get("data") == l["data_ato"] and _um_algarismo(str(numero), str(l["numero_base"]))
+                and SequenceMatcher(None, lida, _sem_acento(x.get("ementa") or "").upper()[:150], autojunk=False).ratio() >= 0.7):
+            l["numero"], l["numero_base"] = str(numero), numero
+            l["titulo"] = _titulo(l["tipo"], l["numero"], l["data_ato"], l["titulo"])
+            return
 
 
 def arrumar_ementas(linhas, catalogo=()):
@@ -248,8 +268,9 @@ def arrumar_ementas(linhas, catalogo=()):
         if numero.isdigit():
             fichas[TIPO_DO_CATALOGO.get(x["tipo"]), int(numero), (x.get("data") or "")[:4]] = x
     for l in linhas:
+        numero_do_catalogo(l, fichas)
         e = RX_PARTIDA.sub(juntar, l["ementa"])
-        if l.pop("mista") or not RX_COMECO.match(e) or e.endswith("…"):
+        if l.pop("mista") or not RX_COMECO.match(e) or e.endswith("…") or l["data_pub"] < ESCANEADO_ATE and RX_BORRAO.search(e):
             e = ementa_do_catalogo(l, fichas) or e
         if RX_SEM_EMENTA.match(e):
             m = RX_ARTIGO_1.search(re.sub(r"\s+", " ", (l["texto"] or "")[:6000]))

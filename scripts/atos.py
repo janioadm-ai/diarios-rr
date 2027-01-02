@@ -125,7 +125,7 @@ RX_DATA_NUM = re.compile(r"(\d{1,2})[./](\d{1,2})[./](\d{4})")
 
 
 RX_NAO_EMENTA = re.compile(r"\bno uso d|atribui[çc][õo]es\s+(?:legais|que lhe|conferidas|constitucionais)|\bRESOLVE\b|\bResolve\b|CONSIDERANDO|Considerando|"
-                           r"^\d|^[a-zà-ú]|^(?:O|A|Ao|AO)\s+(?:SECRET|Secret|PRESID|Presid|DIRET|Diret|GOVERN|Govern)")
+                           r"^\d|^[a-zà-ú]|^(?:O|A|Ao|AO)\s+(?:SECRET|Secret|PRESID|Presid|DIRET|Diret|GOVERN|Govern)|^GOVERNADORA?\b")
 
 
 def R(p):
@@ -1227,6 +1227,8 @@ class Extrator:
                 depois = depois.lstrip("\n")[ml.end():]
             fim = RX_FIM_EMENTA.search(depois)
             ementa = _limpar(depois[:fim.start()] if fim else depois[:600], 420)
+            if antigo and especie in ("LEI", "LEI_C", "DECRETO"):
+                ementa = RX_SOBRA_INICIO.sub("", ementa)  # "i Dispõe sobre..."
             tem_ementa = len(ementa) >= 15 and not RX_NAO_EMENTA.search(ementa)
             if not tem_ementa:  # sem ementa (pessoal): resume pelo Art. 1º ou pelo que vem após RESOLVE
                 rv = RX_RESOLVE.search(depois)
