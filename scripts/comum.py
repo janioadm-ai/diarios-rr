@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS edicoes (
     url_original TEXT UNIQUE,
     url_copia TEXT,
     paginas INTEGER,
-    ocr INTEGER DEFAULT 0,         -- 1 = precisou de leitura por imagem (OCR)
+    ocr INTEGER DEFAULT 0,         -- 1 = edição escaneada; "p12,115-243" = páginas com texto lido de imagem
     bytes INTEGER,
     sha256 TEXT
 );
@@ -118,9 +118,10 @@ def compactar(texto: str) -> str:
 def tirar_selo(page):
     """O selo "IMPRENSA OFICIAL 1944" do rodapé, de 2024 em diante, cai por cima das últimas linhas da página, e o texto saía
     misturado: "DecretoIMPRENSAnº". Apaga o selo na cópia aberta do PDF; o arquivo não muda."""
-    for fonte in page.get_fonts(full=True):
-        if "UnitSlabPro" in fonte[3] and fonte[6]:  # fonte que só o selo usa; fonte[6] = o desenho em que ela aparece
-            page.parent.update_stream(fonte[6], b" ")
+    com_a_fonte = {f[6] for f in page.get_fonts(full=True) if "UnitSlabPro" in f[3]}  # f[6] = o desenho em que a fonte aparece
+    for desenho, _, _, caixa in page.get_xobjects():
+        if desenho in com_a_fonte and caixa[3] - caixa[1] < 120:  # a capa e o expediente usam a mesma fonte, mas são da página inteira
+            page.parent.update_stream(desenho, b" ")
 
 
 def texto_pagina(page) -> str:

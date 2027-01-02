@@ -2,7 +2,7 @@
 # Instala no GitHub os leitores gratuitos de imagem: Tesseract (rápido e preciso) e PP-OCRv6 (RapidOCR).
 set -euo pipefail
 sudo apt-get update -qq && sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-por > /dev/null
-pip install -q pymupdf==1.28.2 rapidocr==3.10.1 onnxruntime==1.29.0
+pip install -q -r requirements.txt rapidocr==3.10.1 onnxruntime==1.29.0
 mkdir -p tessdata_preciso
 curl -sSfL --retry 5 -o tessdata_preciso/por.traineddata \
   https://raw.githubusercontent.com/tesseract-ocr/tessdata_best/main/por.traineddata

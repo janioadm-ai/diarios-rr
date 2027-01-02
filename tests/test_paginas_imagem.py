@@ -349,6 +349,43 @@ class Edicao(unittest.TestCase):
                 with mock.patch.object(P, "procurar", side_effect=ValueError("PDF com defeito")):
                     self.assertEqual(robo.ler_imagens(arq, antes), (antes, [], "faltam"))
 
+    def test_edicao_do_robo_antigo_so_sai_do_acervo_quando_a_leitura_nova_esta_pronta(self):
+        sys.modules.setdefault("requests", mock.MagicMock())
+        import processar_ano as robo
+        url = f"{robo.BASE_URL}/_edicoes/2026/12/doe-20261231.pdf"
+        leitura = lambda *_: ({"pp200": palavras("AUTORIA: Deputada Angela Aguida\nMETA: reforma do ginásio de esportes"),
+                               "pp300": palavras("AUTORIA: Deputada Angela Aguida\nMETA: reforma do ginásio de esportes")}, 0)
+        with tempfile.TemporaryDirectory() as pasta:
+            arq = self.pdf(pasta)
+            ano = Path(pasta) / "2026"
+            ano.mkdir()
+            con = robo.abrir_banco(ano / "doe-2026.sqlite")
+            con.execute("INSERT INTO edicoes(id, data, arquivo, url_original, ocr) VALUES(1, '2026-12-31', 'DOE_31-12-2026.pdf', ?, 0)", (url,))
+            con.execute("INSERT INTO meta(id, edicao_id, pagina, data) VALUES(1, 1, 1, '2026-12-31')")
+            con.execute("INSERT INTO conteudo VALUES(1, 'gratifcação')")
+            con.execute("INSERT INTO busca(rowid, texto) VALUES(1, 'gratifcação')")
+            con.commit()
+            con.close()
+            (ano / "manifesto-2026.json").write_text(json.dumps({url: {"status": "ok", "data": "2026-12-31", "arquivo": "DOE_31-12-2026.pdf"}}))
+
+            def rodar(baixar):
+                with mock.patch.multiple(robo, baixar=baixar, PAUSA=0, log=mock.DEFAULT, adivinhar_pdfs_do_mes=lambda *_, **__: [],
+                                         listar_pdfs_do_mes=lambda sessao, a, mes: [url] if mes == 12 else []), \
+                        mock.patch("multiprocessing.Pool", self.Aqui), mock.patch.object(P, "ler_zona", leitura), \
+                        mock.patch.object(sys, "argv", ["processar_ano.py", "2026", "--pasta", pasta, "--manter-pdfs"]):
+                    robo.main()
+                con = sqlite3.connect(ano / "doe-2026.sqlite")
+                paginas = con.execute("SELECT e.ocr, m.pagina, c.texto FROM edicoes e JOIN meta m ON m.edicao_id = e.id JOIN conteudo c ON c.id = m.id").fetchall()
+                achadas = con.execute("SELECT COUNT(*) FROM busca WHERE busca MATCH 'gratifcacao'").fetchone()[0]
+                con.close()
+                return paginas, achadas, json.loads((ano / "manifesto-2026.json").read_text())[url]
+
+            paginas, achadas, anotado = rodar(lambda *_: None)  # o site da Imprensa Oficial não respondeu
+            self.assertEqual((paginas, achadas, anotado["status"]), ([(0, 1, "gratifcação")], 1, "ok"))
+            paginas, achadas, anotado = rodar(lambda sessao, u, destino: destino.write_bytes(arq.read_bytes()))
+            self.assertEqual(([(o, n) for o, n, _ in paginas], achadas, anotado["imagens"]), ([("p2", 1), ("p2", 2), ("p2", 3)], 0, 1))
+            self.assertIn("reforma do ginásio", paginas[1][2])
+
 
 if __name__ == "__main__":
     unittest.main()

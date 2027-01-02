@@ -315,18 +315,12 @@ def main():
             log("Tempo-limite atingido: salvando progresso. Rode de novo para continuar.")
             interrompido = True
             break
-        ja = con.execute("SELECT id FROM edicoes WHERE url_original=?", (url,)).fetchone()
-        if ja:  # ficou pela metade numa execução anterior: refaz
-            con.execute("DELETE FROM busca WHERE rowid IN (SELECT id FROM meta WHERE edicao_id=?)", (ja[0],))
-            con.execute("DELETE FROM conteudo WHERE id IN (SELECT id FROM meta WHERE edicao_id=?)", (ja[0],))
-            con.execute("DELETE FROM meta WHERE edicao_id=?", (ja[0],))
-            con.execute("DELETE FROM edicoes WHERE id=?", (ja[0],))
-
         arquivo = manifesto.get(url, {}).get("arquivo") or nome_copia(data, usados)
         destino = pasta / "pdfs" / arquivo
         log(f"[{i}/{len(novos)}] {data:%d/%m/%Y} {url.rsplit('/', 1)[-1]} -> {arquivo}")
         if not baixar(sessao, url, destino):
-            manifesto[url] = {"status": "404", "data": str(data)}
+            if manifesto.get(url, {}).get("status") != "ok":  # a que já está no acervo continua nele, e a próxima execução tenta de novo
+                manifesto[url] = {"status": "404", "data": str(data)}
             continue
         time.sleep(PAUSA)
 
@@ -348,6 +342,12 @@ def main():
         textos, lidas, imagens = ler_imagens(destino, textos)
         faltam = faltam or imagens == "faltam"
         usou_ocr = paginas_imagem.faixas(lidas)
+        ja = con.execute("SELECT id FROM edicoes WHERE url_original=?", (url,)).fetchone()
+        if ja:  # lida pelo robô antigo, ou ficou pela metade numa execução anterior: a leitura nova entra no lugar
+            con.execute("DELETE FROM busca WHERE rowid IN (SELECT id FROM meta WHERE edicao_id=?)", (ja[0],))
+            con.execute("DELETE FROM conteudo WHERE id IN (SELECT id FROM meta WHERE edicao_id=?)", (ja[0],))
+            con.execute("DELETE FROM meta WHERE edicao_id=?", (ja[0],))
+            con.execute("DELETE FROM edicoes WHERE id=?", (ja[0],))
         sha = hashlib.sha256(destino.read_bytes()).hexdigest()
         url_copia = (f"https://github.com/{repo}/releases/download/acervo-{ano}/{arquivo}"
                      if repo else "")
