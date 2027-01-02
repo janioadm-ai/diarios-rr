@@ -125,11 +125,35 @@ class Texto(unittest.TestCase):
         for fica in ("Antonio Jose", "a secretaria", "esta", "www.publicacoes.rr.gov.br", "contato@numero.com", "SAUDE"):
             self.assertEqual(R.acentuar(fica), fica)
 
+    def test_acento_lido_ao_contrario(self):
+        self.assertEqual(R.acentuar("Transferèncias e Variacões do exercicio"), "Transferências e Variações do exercício")
+        for fica in ("a secretária", "Antônio", "José"):
+            self.assertEqual(R.acentuar(fica), fica)
+
+    def test_centavos_lidos_com_ponto(self):
+        self.assertEqual(P.limpar("Impostos 775.786.236.18 688.604.912,56"), "Impostos 775.786.236,18 688.604.912,56")
+        for fica in ("3.3.90.39", "08.244.055", "149.741.262-53", "07.909.169/0001-19", "1.500 0000", "150,000.00", "Lei 4.320/64", "78.9"):
+            self.assertEqual(P.limpar(fica), fica)
+
     def test_logotipo_e_rabisco_nao_entram(self):
         self.assertFalse(P.serve("GOVERNO DE RORAIMA CADA DIA MELHOR", False))
         self.assertFalse(P.serve("xq wz kkj trw plm qqz bnv xcz wqe rty jkl mnb vcx", False))
         self.assertTrue(P.serve("PORTARIA Nº 29 O COMANDANTE GERAL DO CORPO DE BOMBEIROS MILITAR DO ESTADO DE RORAIMA resolve designar os militares abaixo", False))
         self.assertTrue(P.serve("TOTAL 1.588.688,00 750.000,00 99.999.099 39.901 20.601 0000 1.500 3.3.50.41 9999 2179 10.301.078 20", False))
+
+    def test_timbre_e_carimbo_numa_pagina_com_texto_ficam_de_fora(self):
+        digital = "PROJETO DE LEI que estima a receita e fixa a despesa do Estado de Roraima AUTORIA Deputada Ângela Águida"
+        timbre = 'ASSEMBLEIA LEGISLATIVA DO ESTADO DE RORAIMA "Amazônia: Patrimônio dos Brasileiros" Roraima Assembleia Legislativa O Poder do Povo'
+        carimbo = ("sei! assinatura eletrônica Documento assinado eletronicamente por Fulano de Tal, Governador do Estado de Roraima, em 01/12/2026, "
+                   'às 16:02, conforme Art. 5°, XIII, "b", do Decreto Nº 27.971-E/2019. A autenticidade do documento pode ser conferida no endereço '
+                   "https://sei.rr.gov.br/autenticar informando o código verificador 24879366 e o código CRC CFB283F8.")
+        lista = " ".join(f"{n}. SERVIDOR NÚMERO {n} 149.741.262-5{n} ASSISTENTE DE GABINETE CDI-II" for n in range(1, 6))
+        for texto, entra in ((timbre, False), (carimbo, False), (f"{carimbo} {carimbo}", False), (f"{lista} {carimbo}", True)):
+            self.assertEqual(P.serve(texto, False, digital), entra, texto[:60])
+            self.assertTrue(P.serve(texto, True, digital))  # página que é toda imagem: entra tudo
+
+    def test_letra_chinesa_nao_entra(self):
+        self.assertEqual(P.limpar("LRF, Art. 52, inciso Ⅱ 三 Em Reais\n口\n30 一 Material de consumo"), "LRF, Art. 52, inciso II Em Reais\n30 Material de consumo")
 
     def test_faixas_de_paginas(self):
         self.assertEqual(P.faixas([116, 12, 115, 117]), "p12,115-117")

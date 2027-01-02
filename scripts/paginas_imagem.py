@@ -14,6 +14,7 @@ import re
 import statistics
 import sys
 import time
+import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -261,14 +262,31 @@ def _digital(page, zona):
     return hashlib.md5(page.get_pixmap(dpi=40, clip=zona, colorspace=R.fitz().csGRAY).samples).hexdigest()[:12]
 
 
-SELO = 12  # menos palavras que isto numa página com texto é logotipo, selo ou assinatura
+def limpar(texto):
+    """O PP-OCR também lê chinês: um risco ou uma caixinha às vezes sai como "三" ou "口", e o romano III, como "Ⅲ".
+    E em imagem ruim ele troca a vírgula dos centavos por ponto: "775.786.236.18"."""
+    texto = re.sub(r"[\uff01-\uff5e\u2160-\u217f\u2103\u2109]", lambda m: unicodedata.normalize("NFKC", m[0]), texto)
+    texto = re.sub(r"[\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff]+", "", texto)
+    texto = re.sub(r"(?<![\d.,/-])(\d{1,3}(?:\.\d{3})+)\.(\d{2})(?![\d.,/-]*\d)", r"\1,\2", texto)
+    return "\n".join(filter(None, (re.sub(r" {2,}", " ", linha).strip() for linha in texto.split("\n"))))
 
 
-def serve(texto, vazia):
-    """O que saiu da imagem é texto de verdade? Logotipo e rabisco de assinatura ficam de fora."""
+SELO = 12  # menos palavras novas que isto numa página com texto é logotipo, timbre ou assinatura
+CARIMBO = re.compile(r"(?i)assinado\s+eletronicamente")  # assinatura eletrônica do SEI, umas 50 palavras
+
+
+def serve(texto, vazia, digital=""):
+    """O que saiu da imagem é texto de verdade? Rabisco fica de fora. Numa página que já tem texto digital, também ficam o
+    timbre do órgão e o carimbo de assinatura eletrônica: não trazem nada, e a página ganharia à toa o aviso de leitura por imagem."""
     total, boas = R.qualidade(texto)
     numeros = len(re.findall(r"\d[\d.,/-]*\d", texto))
-    return total + numeros >= (3 if vazia else SELO) and (boas >= 0.55 * total or numeros > total)
+    if boas < 0.55 * total and numeros <= total:
+        return False
+    if vazia:
+        return total + numeros >= 3
+    palavras = lambda t: set(re.findall(r"[^\W_]{2,}", R.sem_acento(t)))
+    carimbos = len(CARIMBO.findall(texto))
+    return len(palavras(texto) - palavras(digital)) >= SELO and not (carimbos and len(texto.split()) <= 65 * carimbos)
 
 
 def faixas(paginas):
@@ -330,8 +348,8 @@ def texto_da_pagina(reg, ia=None):
         t = (ia or {}).get(n)
         if t is None:
             zona = R.fitz().Rect(z["r"])
-            t = R.texto(linhas_da_zona(z["l"], zona, z["g"]))
-        if serve(t, reg["v"]):
+            t = limpar(R.texto(linhas_da_zona(z["l"], zona, z["g"])))
+        if serve(t, reg["v"], reg["d"]):
             partes.append((z["c"], R.acentuar("\n".join(map(juntar_letras, t.split("\n"))))))
     return encaixar(reg["d"], partes) if partes else reg["d"]
 

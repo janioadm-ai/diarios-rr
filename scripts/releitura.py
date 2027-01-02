@@ -73,18 +73,19 @@ def descolar(palavra):
 
 
 def acentuar(texto):
-    """"familias" -> "famílias": só palavra lida sem acento nenhum e que, sem acento, praticamente não existe. Nome de pessoa
-    ("Antonio", "Antônio") e palavra que muda de sentido ("secretaria", "secretária") ficam como foram lidos."""
+    """"familias" e "famílìas" -> "famílias": só palavra que, sem acento, praticamente não existe. Nome de pessoa ("Antonio",
+    "Antônio") e palavra que muda de sentido ("secretaria", "secretária") ficam como foram lidos."""
     mapa = _ler_vocabulario()[2]
 
     def troca(m):
         w = m[0]
-        certa = mapa.get(w) or mapa.get(w.lower())
-        if not certa or w.isupper() and w not in mapa:
+        nua = "".join(c for c in unicodedata.normalize("NFD", w) if unicodedata.category(c) != "Mn")
+        certa = mapa.get(nua) or mapa.get(nua.lower())
+        if not certa or w.isupper() and nua not in mapa:
             return w
         return certa[0].upper() + certa[1:] if w[0].isupper() and not certa.isupper() else certa
 
-    return re.sub(r"(?<![\w@/.-])[A-Za-z]{3,}(?![\w@/]|[.-]\w)", troca, texto)  # endereço de site e de e-mail fica como está
+    return re.sub(r"(?<![\w@/.-])[^\W\d_]{3,}(?![\w@/]|[.-]\w)", troca, texto)  # endereço de site e de e-mail fica como está
 
 
 def conhecida(palavra):
