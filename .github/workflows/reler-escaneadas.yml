@@ -104,7 +104,7 @@ jobs:
       actions: read
     strategy:
       fail-fast: false
-      max-parallel: 3
+      max-parallel: 10
       matrix:
         ano: ${{ fromJson(needs.partes.outputs.anos) }}
     steps:

@@ -340,8 +340,19 @@ def _votar(cand, trocas=None):
     return dono[escolhida]
 
 
+def _aparar(palavras):
+    """O leitor às vezes dá à primeira palavra a largura da linha toda ("OTTOMAR" por cima de "DE SOUSA PINTO"): a caixa
+    dela passa a terminar onde começa a palavra seguinte, e na mesma altura."""
+    for a, b in zip(palavras, palavras[1:]):
+        if a[:X] == b[:X] and a[X] < b[X] < a[X] + a[LA]:
+            a = [*a[:X + 1], b[Y], max(b[X] - a[X] - b[AL] // 4, (b[X] - a[X]) // 2), b[AL], *a[CONF:]]
+        yield a
+    yield from palavras[-1:]
+
+
 def combinar(leituras, trocas=None):
     """Combina as leituras de uma página, trecho a trecho, pela posição. Devolve as palavras escolhidas, com a posição."""
+    leituras = {k: list(_aparar(v)) for k, v in leituras.items()}
     conhecidas_em = {k: qualidade(" ".join(w[TXT] for w in v))[1] * PARTIDA[k] for k, v in leituras.items() if k in PARTIDA and v}
     partida = max(conhecidas_em, key=conhecidas_em.get) if conhecidas_em else "antiga"
     base, outras = leituras[partida], {k: v for k, v in leituras.items() if k != partida and v}
@@ -518,7 +529,7 @@ def _acrescentar(res, leituras, grades, partida):
                 votos = sum(any(chave(o[TXT]) == k and _encosta(w, o, 0.5, 0.5) for o in g.perto(w))
                             for outra, g in grades.items() if outra != nome)
                 certa = n == 1 and len(k) > 2
-                if (votos and (certa or n is None or votos > 1 or len(k) > 3)
+                if (votos and (certa or n is None or votos > 1 or len(k) > 3 or w[TXT] in ("Nº", "nº", "N°", "n°"))
                         or certa and len(k) > 3 and w[CONF] >= 75 and nome != "antiga"
                         or votos and n == 1 and len(palavras) >= 3):
                     res.append(w)
@@ -539,6 +550,9 @@ def _inclinacao(palavras, h):
     return max(-0.05, min(0.05, statistics.median(v))) if len(v) > 30 else 0.0
 
 
+PESO_DESVIO = 0.6
+
+
 def _encadear(palavras, h, inclinacao):
     """Linhas: cada palavra se liga à vizinha da esquerda na mesma altura. Aguenta página torta."""
     linhas, faixas = [], collections.defaultdict(set)  # faixas: altura na página -> linhas cuja última palavra está ali
@@ -557,9 +571,10 @@ def _encadear(palavras, h, inclinacao):
                 p, q = _centro(linha[max(0, len(linha) - 6)]), _centro(u)
                 if q[0] - p[0] >= 300:
                     inc = max(-0.06, min(0.06, (q[1] - p[1]) / (q[0] - p[0])))
-            cobre = 0
+            cobre, desvio = 0, h
             for u in linha[-3:]:
                 d = u[Y] + inc * (x - _centro(u)[0])
+                desvio = min(desvio, abs(d + u[AL] / 2 - _centro(w)[1]))
                 a, menor = (d, d + u[AL]), min(u[AL], w[AL])
                 if menor < 0.45 * h:  # traço, ponto, apóstrofo: basta o meio dele cair na faixa da outra palavra
                     pq, gr = (a, b) if u[AL] < w[AL] else (b, a)
@@ -568,7 +583,7 @@ def _encadear(palavras, h, inclinacao):
                 else:
                     cobre = max(cobre, (min(a[1], b[1]) - max(a[0], b[0])) / menor)
             if cobre >= 0.5:
-                custo = (1 - min(cobre, 1)) * 0.5 * h + max(w[X] - linha[-1][X] - linha[-1][LA], 0) * 0.03
+                custo = (1 - min(cobre, 1)) * 0.5 * h + desvio * PESO_DESVIO + max(w[X] - linha[-1][X] - linha[-1][LA], 0) * 0.03
                 if melhor is None or custo < melhor[0]:
                     melhor = custo, n
         if melhor:
@@ -644,6 +659,26 @@ def _moda(valores, passo):
     return max(c, key=lambda k: c[k] + 0.6 * (c[k - 1] + c[k + 1])) * passo if c else None
 
 
+def _centralizado(linha, n, meio, larguras):
+    """Título centralizado por cima das duas colunas, com as palavras espaçadas ("OTTOMAR DE   SOUSA PINTO", no expediente):
+    o grupo em volta do espaço entre as colunas é simétrico, longe das margens e isolado do resto da linha."""
+    vao = lambda i: (linha[i + 1][X] - linha[i][X] - linha[i][LA]) / max(1, min(linha[i][AL], linha[i + 1][AL]))
+    ini, fim = n, n + 1
+    if vao(n) >= 1.6:
+        return None
+    while ini and vao(ini - 1) < 1.6:
+        ini -= 1
+    while fim < len(linha) - 1 and vao(fim) < 1.6:
+        fim += 1
+    grupo = linha[ini:fim + 1]
+    esq, dir_ = meio - grupo[0][X], grupo[-1][X] + grupo[-1][LA] - meio
+    if (abs(esq - dir_) < 0.2 * (esq + dir_) and esq < 0.85 * larguras[0] and dir_ < 0.85 * larguras[1]
+            and (not ini or vao(ini - 1) > 3) and (fim == len(linha) - 1 or vao(fim) > 3)
+            and sum(len(chave(w[TXT])) for w in grupo) >= 10):
+        return grupo
+    return None
+
+
 RX_TOPO_PAGINA = re.compile(r"DI[ÁA]RIO|OFICIAL|BOA\s?VISTA\s?,|P[ÁA]G", re.I)
 
 
@@ -664,8 +699,12 @@ def montar(palavras, larg, alt):
     meio = lambda w: calha[0] + calha[1] * (_centro(w)[1] - alt / 2)
     esquerda = lambda w: _centro(w)[0] < meio(w)
     corpo = [w for w in palavras if w[Y] > 0.09 * alt]
-    fim_esq = [max(w[X] + w[LA] - meio(w) for w in ln) for ln in em_ordem([w for w in corpo if esquerda(w)]) if len(ln) > 3]
-    ini_dir = [min(w[X] - meio(w) for w in ln) for ln in em_ordem([w for w in corpo if not esquerda(w)]) if len(ln) > 3]
+    linhas_esq = [ln for ln in em_ordem([w for w in corpo if esquerda(w)]) if len(ln) > 3]
+    linhas_dir = [ln for ln in em_ordem([w for w in corpo if not esquerda(w)]) if len(ln) > 3]
+    fim_esq = [max(w[X] + w[LA] - meio(w) for w in ln) for ln in linhas_esq]
+    ini_dir = [min(w[X] - meio(w) for w in ln) for ln in linhas_dir]
+    larguras = (_moda([meio(ln[0]) - min(w[X] for w in ln) for ln in linhas_esq], 0.5 * h) or 0,  # largura de cada coluna
+                _moda([max(w[X] + w[LA] for w in ln) - meio(ln[0]) for ln in linhas_dir], 0.5 * h) or 0)
     fim_esq = _moda([v for v in fim_esq if -5 * h < v <= 0.5 * h], 0.25 * h)   # margem de dentro de cada coluna
     ini_dir = _moda([v for v in ini_dir if -0.5 * h <= v < 5 * h], 0.25 * h)
     fim_esq = -0.5 * h if fim_esq is None else fim_esq
@@ -675,11 +714,15 @@ def montar(palavras, larg, alt):
         linha.sort(key=lambda w: w[X])
         atravessa = (min(w[Y] for w in linha) < 0.09 * alt  # cabeçalho da página ("BOA VISTA, 16 DE MARÇO... PÁG. 11")
                      and bool(RX_TOPO_PAGINA.search(" ".join(w[TXT] for w in linha))))
-        for a, b in zip(linha, linha[1:]):
+        for n, (a, b) in enumerate(zip(linha, linha[1:])):
             if esquerda(a) and not esquerda(b):  # texto seguido por cima do espaço entre as colunas
                 invade = a[X] + a[LA] - meio(a) > fim_esq + 0.5 * h or b[X] - meio(b) < ini_dir - 0.5 * h
                 menor = min(a[AL], b[AL])
                 atravessa |= (invade or menor > 1.4 * h) and b[X] - a[X] - a[LA] < max(0.8 * h, 0.6 * menor)
+                if not atravessa and (titulo := _centralizado(linha, n, meio(a), larguras)):
+                    resto.append([w for w in linha if w not in titulo])
+                    linha, atravessa = titulo, True
+                    break
         atravessa |= any(w[X] + 0.15 * w[LA] < meio(w) < w[X] + 0.85 * w[LA] and len(chave(w[TXT])) > 2 for w in linha)
         (inteiras if atravessa else resto).append(linha)
     resto = [w for linha in resto for w in linha]

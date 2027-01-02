@@ -102,6 +102,21 @@ class OrdemDeLeitura(unittest.TestCase):
         self.assertIn("HÉRCIA CIDADE NOGUEIRA", t)
         self.assertLess(t.index("LEI Nº 191"), t.index("DECRETO Nº 1.868-E"))
 
+    def test_caixa_larga_demais_nao_parte_a_linha(self):  # o leitor deu a "OTTOMAR" a largura da assinatura toda
+        linha = [palavra("OTTOMAR", 100, 112, largura=1160, altura=66), palavra("DE", 560, 100, altura=100), palavra("SOUSA", 700, 100, altura=100),
+                 palavra("PINTO", 1010, 100, altura=100)]
+        palavras = releitura.combinar({n: linha for n in ("t230", "b300", "antiga")})
+        self.assertEqual(releitura.texto(releitura.montar(palavras, 6000, 8400)), "OTTOMAR DE SOUSA PINTO")
+
+    def test_titulo_centralizado_sobre_as_duas_colunas(self):  # expediente: "OTTOMAR DE  SOUSA PINTO", com as palavras espaçadas
+        colunas = [palavra(t, x + 420 * i, 1000 + 90 * n, largura=380) for n in range(30) for x in (300, 3100)
+                   for i, t in enumerate(["Secretaria", "de", "Estado", "da", "Saúde", "pública"])]
+        nome = [palavra("OTTOMAR", 2150, 3900, largura=440), palavra("DE", 2670, 3900, largura=150),
+                palavra("SOUSA", 2910, 3900, largura=330), palavra("PINTO", 3320, 3900, largura=330)]
+        linhas = releitura.texto(releitura.montar(colunas + nome, 6000, 8400)).split("\n")
+        self.assertEqual(linhas[-1], "OTTOMAR DE SOUSA PINTO")
+        self.assertEqual(len(linhas), 61)  # as 30 linhas de cada coluna continuam separadas
+
     def test_enganos_certos_da_leitura(self):
         def linha(t):
             return releitura.texto([[palavra(p, 0, 0) for p in t.split(" ")]])
