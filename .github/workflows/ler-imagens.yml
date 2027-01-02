@@ -92,7 +92,7 @@ jobs:
   reforcar:
     needs: [partes, ler]
     if: always() && needs.partes.result == 'success' && needs.ler.result != 'cancelled'
-    name: Reforçar, parte ${{ matrix.parte }}
+    name: Reforçar, parte ${{ matrix.parte }}, fatia ${{ matrix.fatia }}
     runs-on: ubuntu-24.04
     timeout-minutes: 330
     permissions:
@@ -100,11 +100,12 @@ jobs:
       actions: read
     strategy:
       fail-fast: false
-      max-parallel: 14
+      max-parallel: 16
       matrix:
         parte: ${{ fromJson(needs.partes.outputs.partes) }}
+        fatia: [1, 2, 3, 4]   # o reconhecedor maior é dez vezes mais lento: cada parte vai para quatro máquinas
     env:
-      ARQ: imagens-${{ matrix.parte }}
+      FATIA: ${{ matrix.fatia }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -122,7 +123,7 @@ jobs:
       - name: Baixar os diários que precisam
         run: |
           mkdir -p pdfs saida
-          python scripts/paginas_imagem.py em_duvida leituras/*.xz > nomes.txt
+          python scripts/paginas_imagem.py em_duvida leituras/*.xz "$FATIA" 4 > nomes.txt
           wc -l nomes.txt
           while read -r f; do
             [ -n "$f" ] || continue
@@ -132,10 +133,10 @@ jobs:
       - name: Ler de novo
         run: |
           python -c "import sys; sys.path.insert(0, 'scripts'); import releitura as R; from rapidocr import ModelType, RapidOCR; RapidOCR(params={'Rec.model_type': ModelType.MEDIUM})"
-          python scripts/paginas_imagem.py reforcar leituras/*.xz pdfs "saida/$(basename leituras/*.xz)"
+          python scripts/paginas_imagem.py reforcar leituras/*.xz pdfs "saida/$(basename leituras/*.xz .jsonl.xz)-$FATIA.jsonl.xz" "$FATIA" 4
       - uses: actions/upload-artifact@v4
         with:
-          name: reforco-${{ matrix.parte }}
+          name: reforco-${{ matrix.parte }}-${{ matrix.fatia }}
           path: saida/*.xz
           compression-level: 0
           retention-days: 30

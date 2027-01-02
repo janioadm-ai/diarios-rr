@@ -400,15 +400,21 @@ def _reforcar_pagina(tarefa):
     return json.dumps(reg, ensure_ascii=False, separators=(",", ":")), n, time.time() - t0
 
 
-def reforcar(leituras, pasta, saida):
+def _fatia(leituras, fatia, total):
+    """As páginas FATIA, FATIA + TOTAL, FATIA + 2*TOTAL... do arquivo: divide o trabalho entre máquinas."""
+    import lzma
+    with lzma.open(leituras, "rt", encoding="utf-8") as f:
+        return [linha for n, linha in enumerate(f) if n % int(total) == int(fatia) - 1]
+
+
+def reforcar(leituras, pasta, saida, fatia=1, total=1):
     """Passa de novo nas zonas em que as primeiras leituras discordam, com o reconhecedor maior, e relê a página em que alguma
     leitura falhou. LEITURAS e SAIDA: imagens-NN.jsonl.xz."""
     import json
     import lzma
     import os
     from multiprocessing import Pool
-    with lzma.open(leituras, "rt", encoding="utf-8") as f:
-        linhas = list(f)
+    linhas = _fatia(leituras, fatia, total)
     falhas = {(reg["a"], reg["p"]) for reg in map(json.loads, linhas) if "erro" in reg}
     tarefas = [(pasta, linha) for linha in linhas if "erro" not in json.loads(linha)]
     t0, zonas_ = time.time(), 0
@@ -427,12 +433,11 @@ def reforcar(leituras, pasta, saida):
     print(f"Pronto: {len(linhas)} páginas, {zonas_} zonas reforçadas, {len(outra_vez)} de {len(falhas)} páginas relidas, {time.time() - t0:.0f} s")
 
 
-def em_duvida(leituras):
+def em_duvida(leituras, fatia=1, total=1):
     """Nomes dos PDFs de que o reforço precisa."""
     import json
-    import lzma
-    with lzma.open(leituras, "rt", encoding="utf-8") as f:
-        nomes = {reg["a"] for reg in map(json.loads, f) if "erro" in reg or any(z["ac"] < DUVIDA for z in reg["z"])}
+    nomes = {reg["a"] for reg in map(json.loads, _fatia(leituras, fatia, total))
+             if "erro" in reg or any(z["ac"] < DUVIDA for z in reg["z"])}
     print("\n".join(sorted(nomes)))
 
 
