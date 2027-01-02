@@ -7,13 +7,14 @@ permissions:
   contents: write
 jobs:
   ler:
-    name: ${{ matrix.leitor }}
-    runs-on: ubuntu-24.04
+    name: ${{ matrix.leitor }} ${{ matrix.maq }}
+    runs-on: ${{ matrix.maq == 'arm' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        leitor: [paddle_vl, paddle_vl_tabela, glm_ocr, lighton2, lighton3, lighton3_08]
+        leitor: [glm_ocr, lighton2, lighton3]
+        maq: [arm, x64]
     env:
       LEITOR: ${{ matrix.leitor }}
       GH_TOKEN: ${{ github.token }}
@@ -30,6 +31,7 @@ jobs:
           case "$LEITOR" in pp_*) exit 0;; esac
           tag=$(gh api repos/ggml-org/llama.cpp/releases/latest --jq .tag_name); echo "llama.cpp $tag"
           gh api repos/ggml-org/llama.cpp/releases/latest --jq '.assets[].name' | tee arquivos.txt
+          lscpu | grep -E 'Model name|^CPU\(s\)|Thread|Flags' | cut -c1-400
           a=$(grep -i -E 'linux|ubuntu' arquivos.txt | grep -i -E 'x64|x86_64|amd64' | grep -v -i -E 'vulkan|cuda|rocm|sycl|hip|openvino|cann|arm|s390|sha|sig' | head -1 || true)
           echo "escolhido: $a"
           mkdir -p llama
@@ -70,11 +72,11 @@ jobs:
               ls -la *.gguf;;
           esac
       - name: Ler os recortes
-        run: python prova/ler.py "$LEITOR" || { tail -c 3000 servidor.log; exit 1; }
+        run: python prova/ler2.py "$LEITOR" "${{ matrix.maq }}" || { tail -c 3000 servidor.log; exit 1; }
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: prova-${{ matrix.leitor }}
+          name: prova-${{ matrix.leitor }}-${{ matrix.maq }}
           path: saida/
           retention-days: 7
   guardar:
