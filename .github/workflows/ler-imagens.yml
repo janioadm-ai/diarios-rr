@@ -1,0 +1,89 @@
+# Lê as páginas que a Imprensa Oficial publicou como imagem dentro dos diários digitais (ver scripts/paginas_imagem.py).
+name: Ler páginas com imagem
+
+on:
+  push:
+    branches: [paginas-sem-texto]
+    paths: [config/imagens.json]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  partes:
+    runs-on: ubuntu-latest
+    outputs:
+      partes: ${{ steps.calc.outputs.partes }}
+      total: ${{ steps.calc.outputs.total }}
+      leituras_de: ${{ steps.calc.outputs.leituras_de }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Listar as edições
+        run: |
+          for ano in $(python3 -c "import json; print(*json.load(open('config/imagens.json'))['anos'])"); do
+            gh release view "acervo-$ano" --json assets --jq '.assets[].name' | grep -E '^DOE_[0-9]{2}-[0-9]{2}-[0-9]{4}.*\.pdf$' \
+              | LC_ALL=C sort | sed "s/^/$ano /"
+          done > edicoes.txt
+          wc -l edicoes.txt
+      - uses: actions/upload-artifact@v4
+        with: {name: edicoes, path: edicoes.txt, retention-days: 30}
+      - id: calc
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          c = json.load(open("config/imagens.json"))
+          print("partes=" + json.dumps(list(range(1, c["partes"] + 1))))
+          print(f"total={c['partes']}")
+          print("leituras_de=" + str(c["leituras_de"]))
+          PY
+
+  ler:
+    needs: partes
+    if: needs.partes.outputs.leituras_de == ''
+    name: Ler, parte ${{ matrix.parte }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 14   # deixa vaga para a rotina diária (o limite é de 20 tarefas ao mesmo tempo)
+      matrix:
+        parte: ${{ fromJson(needs.partes.outputs.partes) }}
+    env:
+      PARTE: ${{ matrix.parte }}
+      TOTAL: ${{ needs.partes.outputs.total }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar os leitores
+        run: bash scripts/instalar_leitores.sh
+      - uses: actions/download-artifact@v4
+        with: {name: edicoes}
+      - name: Baixar os diários desta parte
+        run: |
+          mkdir -p trabalho/pdfs
+          awk -v p="$PARTE" -v n="$TOTAL" '(NR-1)%n==p-1' edicoes.txt > lista.txt
+          wc -l lista.txt
+          while read -r ano f; do
+            curl -sSfL --retry 6 --retry-delay 10 --retry-all-errors -o "trabalho/pdfs/$f" \
+              "https://github.com/$GITHUB_REPOSITORY/releases/download/acervo-$ano/$f"
+          done < lista.txt
+          du -sh trabalho/pdfs
+      - name: Ler as imagens
+        run: python scripts/paginas_imagem.py ler trabalho/pdfs "trabalho/imagens-$(printf %02d "$PARTE").jsonl.xz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: imagens-${{ matrix.parte }}
+          path: trabalho/imagens-*.jsonl.xz
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error

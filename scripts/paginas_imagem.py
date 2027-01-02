@@ -1,0 +1,351 @@
+"""Lê o que a Imprensa Oficial publica como IMAGEM dentro de um diário digital.
+
+De 2008 em diante o diário já nasce digital, mas muita coisa entra como foto colada na página: emendas à LOA, QDD, PPA,
+listas de candidatos, balanços. O cabeçalho dessas páginas é texto, e o robô só lia a imagem quando a página não tinha
+NENHUM texto. Resultado: a busca não achava nada nelas.
+
+Aqui cada pedaço de página com conteúdo e sem texto digital (uma "zona") é lido por programas gratuitos diferentes, em
+várias resoluções, e as leituras são combinadas palavra por palavra (ver scripts/releitura.py). O texto digital da página
+fica como está; o que foi lido na imagem entra no lugar em que a imagem aparece.
+"""
+import collections
+import hashlib
+import re
+import statistics
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).parent))
+import releitura as R  # noqa: E402
+from comum import compactar, texto_pagina  # noqa: E402
+
+X, Y, LA, AL, CONF, TXT = R.X, R.Y, R.LA, R.AL, R.CONF, R.TXT
+POUCO_TEXTO = 260     # página só com cabeçalho e rodapé
+AREA_MINIMA = 0.04    # parte da página que a imagem precisa ocupar quando a página tem texto (menos que isso é selo, assinatura)
+RODAPE = re.compile(r"(?i)imprensaoficial\.rr\.gov\.br|^sum[áa]rio$|voltar ao topo")
+
+
+# ---------------------------------------------------------------- onde há conteúdo sem texto digital
+def _caixas_de_imagem(page):
+    """Caixas das imagens da página (só a parte visível), uma por imagem colocada."""
+    Rect = R.fitz().Rect
+    fora = []
+    for i in page.get_image_info():
+        b = Rect(i["bbox"]) & page.rect
+        if not b.is_empty and b.width > 2 and b.height > 2:
+            fora.append((b, i["width"] / max(1.0, Rect(i["bbox"]).width) * 72))
+    return fora
+
+
+def _marca(b):
+    return round(b.x0), round(b.y0), round(b.width), round(b.height)
+
+
+def repetidas(doc):
+    """Imagens que se repetem no mesmo lugar em boa parte das páginas (logotipo, fundo do cabeçalho): não são conteúdo."""
+    c = collections.Counter(m for page in doc for m in {_marca(b) for b, _ in _caixas_de_imagem(page)})
+    return {m for m, n in c.items() if n >= max(4, 0.4 * len(doc))}
+
+
+def _unir(caixas, folga=4):
+    """Junta as caixas que se encostam: a mesma tabela às vezes vem cortada em dezenas de tiras."""
+    grupos = []
+    for b, dpi in sorted(caixas, key=lambda c: (c[0].y0, c[0].x0)):
+        b = R.fitz().Rect(b)
+        mudou = True
+        while mudou:
+            mudou = False
+            for g in grupos:
+                if (b + (-folga, -folga, folga, folga)).intersects(g[0]):
+                    b |= g[0]
+                    dpi = max(dpi, g[1])
+                    grupos.remove(g)
+                    mudou = True
+                    break
+        grupos.append([b, dpi])
+    return grupos
+
+
+def zonas(page, comuns=frozenset()):
+    """[(retângulo, pontos por polegada da imagem)]: partes da página com conteúdo e sem texto digital. 0 = desenho (letra em curvas)."""
+    Rect = R.fitz().Rect
+    largura, altura = page.rect.width, page.rect.height
+    palavras = [Rect(w[:4]) for w in page.get_text("words")]
+    linhas = sorted({(round(w.y0, 1), round(w.y1, 1), w.x0, w.x1) for w in palavras})
+    vazia = len(page.get_text().strip()) < POUCO_TEXTO
+    grupos = _unir([(b, d) for b, d in _caixas_de_imagem(page) if _marca(b) not in comuns])
+    fora = []
+    for b, dpi in grupos:
+        # texto digital por cima da imagem (fundo colorido, cabeçalho dentro da caixa): sobra só o que está entre as linhas dele
+        cortes, topo = [], b.y0
+        for y0, y1, x0, x1 in linhas:
+            if y1 > b.y0 and y0 < b.y1 and x1 > b.x0 and x0 < b.x1:
+                if y0 - topo > 25:
+                    cortes.append(Rect(b.x0, topo, b.x1, y0))
+                topo = max(topo, y1)
+        if b.y1 - topo > 25 or not cortes and topo == b.y0:
+            cortes.append(Rect(b.x0, topo, b.x1, b.y1))
+        fora += [(c, dpi) for c in cortes if c.width >= 60 and c.height >= 12]
+    minimo = 0.008 if vazia else AREA_MINIMA
+    fora = [(c, d) for c, d in fora if c.get_area() >= minimo * largura * altura]
+    if vazia and not fora:  # letra transformada em desenho: o corpo todo, entre o cabeçalho e o rodapé
+        ys = [w.y1 for w in palavras if w.y1 < 0.14 * altura]
+        ye = [w.y0 for w in palavras if w.y0 > 0.86 * altura]
+        corpo = Rect(0, max(ys, default=0) + 1, largura, min(ye, default=altura) - 1)
+        if _tem_tinta(page, corpo):
+            fora = [(corpo, 0)]
+    return fora
+
+
+def _tem_tinta(page, r):
+    """O pedaço tem alguma coisa desenhada (não é papel em branco)?"""
+    px = page.get_pixmap(dpi=36, clip=r, colorspace=R.fitz().csGRAY)
+    return sum(v < 200 for v in px.samples) > 0.004 * len(px.samples)
+
+
+# ---------------------------------------------------------------- leitura de uma zona
+def _plano(dpi):
+    """Resoluções do PP-OCR conforme a nitidez da imagem: ampliar demais uma imagem ruim só piora."""
+    if dpi and dpi < 110:
+        return ("pp150", "pp200"), ("pp100", "pp250", "pp300")
+    if dpi and dpi < 190:
+        return ("pp200", "pp300"), ("pp150", "pp250")
+    return ("pp200", "pp300"), ("pp150", "pp400")
+
+
+def _ler(page, zona, nome, giro=0):
+    if nome.startswith("pp"):
+        return R.leitura_pp(page, int(nome[2:]), zona, giro)
+    return R.leitura_tesseract(page, int(nome[1:]), "preciso" if nome == "z300" and R.MODELO_PRECISO.exists() else "rapido", zona, giro)
+
+
+def acordo(leituras):
+    """0 a 1: parte das palavras em que as duas primeiras leituras dizem o mesmo no mesmo lugar."""
+    a, b = list(leituras.values())[:2]
+    if not a or not b:
+        return 0.0
+    grade = R.Grade(b)
+    iguais = sum(any(R.chave(o[TXT]) == R.chave(w[TXT]) and R._encosta(w, o, 0.4, 0.4) for o in grade.perto(w)) for w in a)
+    return iguais / max(len(a), len(b))
+
+
+def _certas(palavras):
+    total, boas = R.qualidade(" ".join(w[TXT] for w in palavras))
+    return boas - 0.5 * (total - boas), total
+
+
+def ler_zona(page, zona, dpi):
+    """({leitura: palavras}, giro). Duas leituras bastam quando concordam; senão, mais resoluções e o Tesseract, que acentua
+    melhor. Tabela deitada na página (organograma, planilha larga) é lida com a página virada."""
+    primeiras, outras = _plano(dpi)
+    giro, leituras = 0, {primeiras[0]: _ler(page, zona, primeiras[0])}
+    pontos, total = _certas(leituras[primeiras[0]])
+    if total >= 15 and pontos < 0.4 * total:
+        for g in (90, 270):
+            virada = _ler(page, zona, primeiras[0], g)
+            p, t = _certas(virada)
+            if p > max(pontos * 1.5, 10) and p > 0.4 * t:
+                giro, pontos, leituras = g, p, {primeiras[0]: virada}
+    for nome in (*primeiras[1:], "z230"):
+        leituras[nome] = _ler(page, zona, nome, giro)
+    if acordo(leituras) < 0.96:
+        leituras.update({nome: _ler(page, zona, nome, giro) for nome in (*outras, "z300")})
+    return leituras, giro
+
+
+# ---------------------------------------------------------------- das leituras ao texto
+def em_colunas(palavras, larg, alt):
+    """Texto corrido em duas colunas ou duas tabelas lado a lado? Numa tabela só, o vão do meio separa células da mesma linha:
+    a borda esquerda do vão é irregular, e cortar ali separaria o nome do valor."""
+    calha = R._calha(palavras, larg, alt, 0.0)
+    if not calha:
+        return False
+    meio = lambda w: calha[0] + calha[1] * (R._centro(w)[1] - alt / 2)
+    h = statistics.median(w[AL] for w in palavras)
+    esq = [max(w[X] + w[LA] for w in ln) for ln in R._encadear([w for w in palavras if R._centro(w)[0] < meio(w)], h, 0.0)]
+    dir_ = [min(w[X] for w in ln) for ln in R._encadear([w for w in palavras if R._centro(w)[0] >= meio(w)], h, 0.0)]
+    cheias = lambda v, alvo: sum(abs(x - alvo) < 2.5 * h for x in v) / max(1, len(v))
+    return cheias(esq, max(esq)) >= 0.5 and cheias(dir_, min(dir_)) >= 0.5
+
+
+def linhas_da_zona(leituras, zona, giro=0):
+    palavras = R.combinar(leituras)
+    if not palavras:
+        return []
+    x0, y0, larg, alt = (round(v * 10) for v in (zona.x0, zona.y0, zona.width, zona.height))
+    if giro:
+        x0, y0, larg, alt = 0, 0, alt, larg
+    dentro = [[*w[:X], w[X] - x0, w[Y] - y0, *w[LA:]] for w in palavras]
+    linhas = R.montar(dentro, larg, alt, colunas=em_colunas(dentro, larg, alt))
+    return [[[*w[:X], w[X] + x0, w[Y] + y0, *w[LA:]] for w in ln] for ln in linhas]
+
+
+def ancora(page, zona):
+    """Trechos digitais que ficam logo acima da imagem, do mais certo para o menos: dizem onde o texto lido entra."""
+    acima = [b for b in page.get_text("blocks") if b[6] == 0 and b[4].strip() and b[3] <= zona.y0 + 6
+             and min(b[2], zona.x1) - max(b[0], zona.x0) > 0]
+    fora = []
+    for b in sorted(acima, key=lambda b: b[3], reverse=True)[:4]:
+        linhas = compactar(b[4]).strip().split("\n")
+        fora += ["\n".join(linhas[-n:]) for n in (3, 2) if len(linhas) >= n] + [linhas[-1]]
+    return [t for t in fora if t.strip()]
+
+
+def encaixar(atual, partes):
+    """Põe cada texto lido de imagem no lugar dele, logo depois da linha digital que fica acima da imagem.
+    partes: [(âncoras, texto)], de cima para baixo. O texto digital não muda nem uma letra."""
+    texto = atual
+    for ancoras, novo in reversed(partes):
+        novo = novo.strip()
+        if not novo:
+            continue
+        onde = -1
+        for a in ancoras:
+            m = re.search(r"(?m)^[^\S\n]*" + re.escape(a) + r"[^\S\n]*$", texto) or re.search(re.escape(a) + r"(?=\n|$)", texto)
+            if m:
+                onde = m.end()
+                break
+        if onde >= 0:
+            texto = f"{texto[:onde]}\n{novo}{texto[onde:]}"
+        elif ancoras or not atual.strip():
+            texto = f"{texto}\n{novo}" if texto.strip() else novo
+        else:  # nada acima: a imagem abre a página
+            texto = f"{novo}\n{texto}"
+    return texto
+
+
+def juntar_letras(linha):
+    """Letra espaçada na imagem sai em pedaços ("D atu m", "JA ZID A"): junta quando o inteiro é palavra e algum pedaço não é."""
+    p, fora, i = linha.split(" "), [], 0
+    while i < len(p):
+        for n in range(min(16, len(p) - i), 1, -1):
+            ps = p[i:i + n]
+            if max(map(len, ps)) > 5 or not all(re.fullmatch(r"[^\W\d_]+", x) for x in ps[:-1]) or not re.fullmatch(r"[^\W\d_]+[.,;:)]?", ps[-1]):
+                continue
+            todo = "".join(ps)
+            letras = re.sub(r"[\W\d_]", "", todo)
+            soltas = sum(not R.conhecida(re.sub(r"\W", "", x)) for x in ps)
+            if soltas and R.conhecida(letras) and (len(letras) > 3 or max(map(len, ps)) == 1) and len({x.isupper() for x in ps if len(x) > 1}) < 2:
+                fora.append(todo)
+                i += n
+                break
+        else:
+            fora.append(p[i])
+            i += 1
+    return " ".join(fora)
+
+
+def _digital(page, zona):
+    """Impressão digital da imagem: o mesmo anúncio publicado em várias edições dá a mesma."""
+    return hashlib.md5(page.get_pixmap(dpi=40, clip=zona, colorspace=R.fitz().csGRAY).samples).hexdigest()[:12]
+
+
+SELO = 12  # menos palavras que isto numa página com texto é logotipo, selo ou assinatura
+
+
+def serve(texto, vazia):
+    """O que saiu da imagem é texto de verdade? Logotipo e rabisco de assinatura ficam de fora."""
+    total, boas = R.qualidade(texto)
+    numeros = len(re.findall(r"\d[\d.,/-]*\d", texto))
+    return total + numeros >= (3 if vazia else SELO) and (boas >= 0.55 * total or numeros > total)
+
+
+# ---------------------------------------------------------------- uma edição inteira (robô diário)
+def ler_pagina(tarefa):
+    """Lê as zonas de uma página: {"a": arquivo, "p": página, "d": texto digital, "v": vazia?, "z": [zona, ...]}."""
+    pdf, n, caixas = tarefa
+    t0 = time.time()
+    with R.fitz().open(pdf) as doc:
+        page = doc[n - 1]
+        digital = texto_pagina(page)
+        reg = {"a": Path(pdf).name, "p": n, "d": digital, "v": len(page.get_text().strip()) < POUCO_TEXTO, "z": []}
+        for x0, y0, x1, y1, dpi in caixas:
+            zona = R.fitz().Rect(x0, y0, x1, y1)
+            try:
+                leituras, giro = ler_zona(page, zona, dpi)
+            except Exception as e:  # uma imagem com defeito não derruba a edição
+                reg["erro"] = f"{type(e).__name__}: {e}"[:300]
+                continue
+            reg["z"].append({"r": [x0, y0, x1, y1], "dpi": round(dpi), "g": giro, "m": _digital(page, zona), "c": ancora(page, zona),
+                             "ac": round(acordo(leituras), 3), "l": leituras})
+    reg["s"] = round(time.time() - t0, 1)
+    return reg
+
+
+def procurar(pdf):
+    """Páginas da edição com imagem sem texto: [(pdf, página, [(x0, y0, x1, y1, dpi), ...])]."""
+    fora = []
+    with R.fitz().open(pdf) as doc:
+        comuns = repetidas(doc)
+        for page in doc:
+            caixas = [(round(z.x0, 1), round(z.y0, 1), round(z.x1, 1), round(z.y1, 1), d) for z, d in zonas(page, comuns)]
+            if caixas:
+                fora.append((str(pdf), page.number + 1, caixas))
+    return fora
+
+
+def texto_da_pagina(reg, ia=None):
+    """Texto final da página: o digital, com o que foi lido nas imagens no lugar delas. ia: {nº da zona: texto corrigido}."""
+    partes = []
+    for n, z in enumerate(reg["z"]):
+        t = (ia or {}).get(n)
+        if t is None:
+            zona = R.fitz().Rect(z["r"])
+            t = R.texto(linhas_da_zona(z["l"], zona, z["g"]))
+        if serve(t, reg["v"]):
+            partes.append((z["c"], R.acentuar("\n".join(map(juntar_letras, t.split("\n"))))))
+    return encaixar(reg["d"], partes) if partes else reg["d"]
+
+
+def completar(pdf, textos):
+    """Robô diário: devolve os textos da edição com o que está nas imagens e a lista das páginas que mudaram."""
+    from multiprocessing import Pool
+    import os
+    tarefas = procurar(pdf)
+    if not tarefas:
+        return textos, []
+    textos, mudaram = list(textos), []
+    with Pool(os.cpu_count()) as pool:
+        for reg in pool.imap(ler_pagina, tarefas, chunksize=1):
+            novo = texto_da_pagina(reg)
+            if novo != reg["d"]:
+                textos[reg["p"] - 1] = novo
+                mudaram.append(reg["p"])
+    return textos, mudaram
+
+
+# ---------------------------------------------------------------- acervo inteiro (GitHub: .github/workflows/ler-imagens.yml)
+def ler(pasta, saida):
+    """Lê as páginas com imagem de todos os PDFs de PASTA (um por linha de leitura em SAIDA, comprimido)."""
+    import json
+    import lzma
+    import os
+    from multiprocessing import Pool
+    pdfs = sorted(Path(pasta).glob("DOE_*.pdf"), key=lambda p: (p.name[10:14], p.name))
+    t0, c = time.time(), collections.Counter()
+    with Pool(os.cpu_count()) as pool, lzma.open(saida, "wt", encoding="utf-8", preset=6) as f:
+        tarefas = [t for lista in pool.imap(_procurar_sem_cair, pdfs, chunksize=4) for t in lista]
+        print(f"{len(pdfs)} edições, {len(tarefas)} páginas com imagem sem texto, {time.time() - t0:.0f} s", flush=True)
+        for reg in pool.imap_unordered(ler_pagina, tarefas, chunksize=1):
+            c["páginas"] += 1
+            c["zonas"] += len(reg["z"])
+            if "erro" in reg:
+                print(f"::warning::{reg['a']} p. {reg['p']}: {reg['erro']}")
+            f.write(json.dumps(reg, ensure_ascii=False, separators=(",", ":")) + "\n")
+            if c["páginas"] % 50 == 0:
+                print(f"{c['páginas']} de {len(tarefas)} páginas, {time.time() - t0:.0f} s", flush=True)
+    print(f"Pronto: {dict(c)}, {time.time() - t0:.0f} s, {Path(saida).stat().st_size / 1e6:.1f} MB")
+
+
+def _procurar_sem_cair(pdf):
+    try:
+        return procurar(pdf)
+    except Exception as e:
+        print(f"::warning::{Path(pdf).name}: {type(e).__name__}: {e}", flush=True)
+        return []
+
+
+if __name__ == "__main__":
+    acao, *resto = sys.argv[1:]
+    {"ler": ler}[acao](*resto)
