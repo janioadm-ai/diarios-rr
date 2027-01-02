@@ -5,6 +5,7 @@ on:
     branches: [prova-leitores]
 permissions:
   contents: read
+  actions: read
 jobs:
   preparar:
     runs-on: ubuntu-24.04
@@ -20,12 +21,59 @@ jobs:
           python-version: "3.12"
       - id: lista
         run: python -c "import json; print('partes=' + json.dumps(list(range(len(json.load(open('config/teste.json'))['partes'])))))" >> "$GITHUB_OUTPUT"
-      - name: Preparar os leitores
-        run: bash scripts/versao_leitura/preparar.sh
-      - uses: actions/upload-artifact@v4
+  ler:
+    needs: preparar
+    name: Ler, parte ${{ matrix.parte }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      max-parallel: 12
+      matrix:
+        parte: ${{ fromJson(needs.preparar.outputs.partes) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar os leitores rápidos
+        run: bash scripts/instalar_leitores.sh
+      - uses: actions/download-artifact@v4
         with:
           name: leitores
-          path: leitores/
+          path: leitores
+          run-id: "53306885706"
+          github-token: ${{ github.token }}
+      - name: Ler as páginas
+        run: |
+          chmod +x leitores/llama/*
+          python scripts/versao_leitura/ler.py config/teste.json "${{ matrix.parte }}" "leitura-$(printf %02d ${{ matrix.parte }}).jsonl.xz"
+      - if: always()
+        run: tail -c 1500 servidor-*.log || true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: leitura-${{ matrix.parte }}
+          path: leitura-*.jsonl.xz
           compression-level: 0
-          retention-days: 7
+          retention-days: 30
           if-no-files-found: error
+  guardar:
+    needs: ler
+    if: always() && needs.ler.result != 'skipped'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: leitura-*
+          path: resultados
+          merge-multiple: true
+      - run: |
+          ls -la resultados
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --orphan res && git rm -rfq --cached . && git add -f resultados && git commit -qm "Leitura das cinco edições do teste (execução $GITHUB_RUN_ID)" && git push -f origin res:refs/heads/prova-cinco

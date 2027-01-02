@@ -98,8 +98,8 @@ def fatiar(linhas, maximo, medida=None):
 
 def margem_direita(palavras, larg, alt):
     """Onde começa a coluna da direita, pela margem em que mais linhas começam no meio da página. Serve para página de tabela,
-    em que o espaço entre descrição e valor parece ser o espaço entre as colunas. Devolve x, ou None se não houver margem clara:
-    ao menos 15 linhas e 40% delas começando ali, e no máximo duas palavras passando por cima."""
+    em que o espaço entre descrição e valor parece ser o espaço entre as colunas. Devolve x, ou None se não houver margem clara
+    (ao menos 15 linhas e 40% delas começando ali, e no máximo duas palavras passando por cima) ou se o corte comum já acertou."""
     h = statistics.median([w[AL] for w in palavras if len(R.chave(w[TXT])) > 1] or [90])
     linhas = [sorted(ln, key=lambda w: w[X]) for ln in R._encadear(palavras, h, R._inclinacao(palavras, h))]
     inicios = [b[X] for ln in linhas for a, b in zip([None] + ln, ln)
@@ -110,7 +110,10 @@ def margem_direita(palavras, larg, alt):
     melhor = max(range(int(.36 * larg), int(.64 * larg), 10), key=lambda x: len(junto(x)))
     x = min(junto(melhor))
     cruzam = sum(w[X] < x - .3 * h and w[X] + w[LA] > x + .5 * h for w in palavras if w[Y] > .07 * alt)
-    return x - .6 * h if len(junto(melhor)) >= max(15, .4 * len(linhas)) and cruzam <= 2 else None
+    if len(junto(melhor)) < max(15, .4 * len(linhas)) or cruzam > 2:
+        return None
+    calha = R._calha(palavras, larg, alt, R._inclinacao(palavras, h))
+    return x - .6 * h if not calha or x - calha[0] > 2 * h else None
 
 
 def cortar(reg):
