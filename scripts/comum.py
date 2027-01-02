@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS edicoes (
     url_original TEXT UNIQUE,
     url_copia TEXT,
     paginas INTEGER,
-    ocr INTEGER DEFAULT 0,         -- 1 = precisou de leitura por imagem (OCR)
+    ocr INTEGER DEFAULT 0,         -- 1 = edição toda lida de imagem (OCR); "p12,115-243" = só essas páginas
     bytes INTEGER,
     sha256 TEXT
 );

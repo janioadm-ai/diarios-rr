@@ -115,6 +115,8 @@ def _plano(dpi):
 
 
 def _ler(page, zona, nome, giro=0):
+    if nome == "m200":
+        return R.leitura_pp(page, 200, zona, giro, reforco=True)
     if nome.startswith("pp"):
         return R.leitura_pp(page, int(nome[2:]), zona, giro)
     return R.leitura_tesseract(page, int(nome[1:]), "preciso" if nome == "z300" and R.MODELO_PRECISO.exists() else "rapido", zona, giro)
@@ -135,7 +137,7 @@ def _certas(palavras):
     return boas - 0.5 * (total - boas), total
 
 
-def ler_zona(page, zona, dpi):
+def ler_zona(page, zona, dpi, reforcar=True):
     """({leitura: palavras}, giro). Duas leituras bastam quando concordam; senão, mais resoluções e o Tesseract, que acentua
     melhor. Tabela deitada na página (organograma, planilha larga) é lida com a página virada."""
     primeiras, outras = _plano(dpi)
@@ -151,7 +153,24 @@ def ler_zona(page, zona, dpi):
         leituras[nome] = _ler(page, zona, nome, giro)
     if acordo(leituras) < 0.96:
         leituras.update({nome: _ler(page, zona, nome, giro) for nome in (*outras, "z300")})
+    if reforcar:
+        reforco(page, zona, leituras, giro)
     return leituras, giro
+
+
+DUVIDA = 0.93  # abaixo deste acordo entre as duas primeiras leituras, entra o reconhecedor maior
+
+
+def reforco(page, zona, leituras, giro):
+    """Imagem ruim: mais uma leitura, com o reconhecedor maior. Sem ele (falha ao baixar o modelo), fica o que já foi lido."""
+    if acordo(leituras) >= DUVIDA or "m200" in leituras:
+        return False
+    try:
+        leituras["m200"] = _ler(page, zona, "m200", giro)
+    except Exception as e:
+        print(f"::warning::reconhecedor maior fora do ar ({type(e).__name__}: {e})"[:300], flush=True)
+        return False
+    return True
 
 
 # ---------------------------------------------------------------- das leituras ao texto
@@ -251,6 +270,24 @@ def serve(texto, vazia):
     return total + numeros >= (3 if vazia else SELO) and (boas >= 0.55 * total or numeros > total)
 
 
+def faixas(paginas):
+    """[12, 115, 116, 117] -> "p12,115-117": é o que a coluna "ocr" da edição guarda, para o site avisar só nessas páginas."""
+    grupos = []
+    for n in sorted(set(paginas)):
+        if grupos and n == grupos[-1][1] + 1:
+            grupos[-1][1] = n
+        else:
+            grupos.append([n, n])
+    return "p" + ",".join(str(a) if a == b else f"{a}-{b}" for a, b in grupos) if grupos else 0
+
+
+def paginas_de(faixa):
+    """O contrário de faixas()."""
+    if not isinstance(faixa, str) or not faixa.startswith("p"):
+        return set()
+    return {n for f in faixa[1:].split(",") for a, _, b in [f.partition("-")] for n in range(int(a), int(b or a) + 1)}
+
+
 # ---------------------------------------------------------------- uma edição inteira (robô diário)
 def ler_pagina(tarefa):
     """Lê as zonas de uma página: {"a": arquivo, "p": página, "d": texto digital, "v": vazia?, "z": [zona, ...]}."""
@@ -299,19 +336,24 @@ def texto_da_pagina(reg, ia=None):
 
 
 def completar(pdf, textos):
-    """Robô diário: devolve os textos da edição com o que está nas imagens e a lista das páginas que mudaram."""
+    """Robô diário: devolve os textos da edição com o que está nas imagens e a lista das páginas que mudaram.
+    Se nenhum leitor funcionar (não instalou, por exemplo), avisa com uma exceção, para o robô tentar de novo depois."""
     from multiprocessing import Pool
     import os
     tarefas = procurar(pdf)
     if not tarefas:
         return textos, []
-    textos, mudaram = list(textos), []
+    textos, mudaram, lidas, erro = list(textos), [], 0, ""
     with Pool(os.cpu_count()) as pool:
         for reg in pool.imap(ler_pagina, tarefas, chunksize=1):
+            lidas += len(reg["z"])
+            erro = reg.get("erro", erro)
             novo = texto_da_pagina(reg)
             if novo != reg["d"]:
                 textos[reg["p"] - 1] = novo
                 mudaram.append(reg["p"])
+    if not lidas:
+        raise RuntimeError(f"nenhuma imagem pôde ser lida ({erro})")
     return textos, mudaram
 
 
@@ -346,6 +388,82 @@ def _procurar_sem_cair(pdf):
         return []
 
 
+def _reforcar_pagina(tarefa):
+    import json
+    pasta, linha = tarefa
+    reg, t0, n = json.loads(linha), time.time(), 0
+    if any(z["ac"] < DUVIDA and "m200" not in z["l"] for z in reg["z"]):
+        with R.fitz().open(Path(pasta) / reg["a"]) as doc:
+            for z in reg["z"]:
+                if z["ac"] < DUVIDA:
+                    n += reforco(doc[reg["p"] - 1], R.fitz().Rect(z["r"]), z["l"], z["g"])
+    return json.dumps(reg, ensure_ascii=False, separators=(",", ":")), n, time.time() - t0
+
+
+def reforcar(leituras, pasta, saida):
+    """Passa de novo nas zonas em que as primeiras leituras discordam, com o reconhecedor maior. LEITURAS e SAIDA: imagens-NN.jsonl.xz."""
+    import lzma
+    import os
+    from multiprocessing import Pool
+    with lzma.open(leituras, "rt", encoding="utf-8") as f:
+        tarefas = [(pasta, linha) for linha in f]
+    t0, zonas_ = time.time(), 0
+    with Pool(os.cpu_count()) as pool, lzma.open(saida, "wt", encoding="utf-8", preset=6) as f:
+        for feitas, (linha, n, _) in enumerate(pool.imap_unordered(_reforcar_pagina, tarefas, chunksize=1), 1):
+            f.write(linha + "\n")
+            zonas_ += n
+            if feitas % 50 == 0:
+                print(f"{feitas} de {len(tarefas)} páginas, {zonas_} zonas reforçadas, {time.time() - t0:.0f} s", flush=True)
+    print(f"Pronto: {len(tarefas)} páginas, {zonas_} zonas reforçadas, {time.time() - t0:.0f} s")
+
+
+def em_duvida(leituras):
+    """Nomes dos PDFs de que o reforço precisa."""
+    import json
+    import lzma
+    with lzma.open(leituras, "rt", encoding="utf-8") as f:
+        nomes = {reg["a"] for reg in map(json.loads, f) if any(z["ac"] < DUVIDA for z in reg["z"])}
+    print("\n".join(sorted(nomes)))
+
+
+def _texto_pronto(linha):
+    import json
+    reg = json.loads(linha)
+    t = texto_da_pagina(reg)
+    return {"a": reg["a"], "p": reg["p"], "t": "imagem", "antes": R.qualidade(reg["d"]), "depois": R.qualidade(t),
+            "ac": min((z["ac"] for z in reg["z"]), default=0), "texto": t} if t != reg["d"] else None
+
+
+def combinar(pasta, saida):
+    """Junta as leituras de PASTA/imagens-*.jsonl.xz e grava SAIDA/textos-AAAA.jsonl.xz: o texto completo de cada página que ganhou
+    alguma coisa, no formato que scripts/releitura.py aplica nos bancos."""
+    import json
+    import lzma
+    import os
+    from multiprocessing import Pool
+
+    def linhas():
+        for arq in sorted(Path(pasta).glob("imagens-*.jsonl.xz")):
+            with lzma.open(arq, "rt", encoding="utf-8") as f:
+                yield from f
+
+    Path(saida).mkdir(parents=True, exist_ok=True)
+    por_ano, lidas = collections.defaultdict(list), 0
+    with Pool(os.cpu_count()) as pool:
+        for reg in pool.imap_unordered(_texto_pronto, linhas(), chunksize=8):
+            lidas += 1
+            if reg:
+                por_ano[reg["a"][10:14]].append(reg)
+    print(f"{lidas} páginas com imagem; {sum(map(len, por_ano.values()))} ganharam texto")
+    for ano, regs in sorted(por_ano.items()):
+        regs.sort(key=lambda r: (r["a"], r["p"]))
+        with lzma.open(Path(saida) / f"textos-{ano}.jsonl.xz", "wt", encoding="utf-8", preset=9) as f:
+            for r in regs:
+                f.write(json.dumps(r, ensure_ascii=False, separators=(",", ":")) + "\n")
+        print(f"{ano}: {len(regs)} páginas em {len({r['a'] for r in regs})} edições, "
+              f"{sum(r['depois'][0] - r['antes'][0] for r in regs)} palavras a mais")
+
+
 if __name__ == "__main__":
     acao, *resto = sys.argv[1:]
-    {"ler": ler}[acao](*resto)
+    {"ler": ler, "reforcar": reforcar, "em_duvida": em_duvida, "combinar": combinar}[acao](*resto)

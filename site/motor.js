@@ -436,7 +436,13 @@ self.MOTOR = (() => {
     await b.leitor.aquecer(folhas.map(n => n - 1));
     if(comTransbordo) await b.leitor.aquecer(ids.flatMap((id, i) => b.leitor.transbordo(folhas[i], id)));
   }
-  const cartaoEdicao = e => ({data: e.data, edicao: e.edicao, total: e.paginas, url_original: e.url_original, url_copia: e.url_copia, ocr: e.ocr});
+  // 1 = edição toda escaneada; "p12,115-243" = só nessas páginas há texto lido de imagem
+  const lidaDeImagem = (ocr, pagina) => ocr === 1 || typeof ocr === "string" && ocr.slice(1).split(",").some(f => {
+    const [a, z] = f.split("-").map(Number);
+    return pagina >= a && pagina <= (z || a);
+  });
+  const cartaoEdicao = (e, pagina) => ({data: e.data, edicao: e.edicao, total: e.paginas, url_original: e.url_original, url_copia: e.url_copia,
+    ocr: lidaDeImagem(e.ocr, pagina)});
 
   // ---------------------------------------------------------------- comandos que a página pode pedir
   const COMANDOS = {
@@ -452,7 +458,7 @@ self.MOTOR = (() => {
     async paginas({ano, f, offset, limite, tudo, v}){
       const {k, achados} = await localizar(ano, "paginas", f, offset, limite, tudo, v);
       return achados.map(i => ({id: k.p_id[i], pagina: k.p_pag[i], orgaos: k.dic.p_orgaos[k.p_orgaos[i]], areas: k.dic.p_areas[k.p_areas[i]],
-        categorias: k.dic.p_categorias[k.p_categorias[i]], tipos: k.dic.p_tipos[k.p_tipos[i]], trecho: null, ...cartaoEdicao(k.edicoes[k.p_ed[i]])}));
+        categorias: k.dic.p_categorias[k.p_categorias[i]], tipos: k.dic.p_tipos[k.p_tipos[i]], trecho: null, ...cartaoEdicao(k.edicoes[k.p_ed[i]], k.p_pag[i])}));
     },
     async atos({ano, f, offset, limite, tudo, v}){
       const {k, achados} = await localizar(ano, "atos", f, offset, limite, tudo, v);
@@ -463,7 +469,7 @@ self.MOTOR = (() => {
       const extra = new Map(b.db.query(`SELECT id, data_ato, cabecalho, ementa FROM atos WHERE id IN (${ids.join(",")})`).map(r => [r.id, r]));
       return achados.map(i => ({...extra.get(k.a_id[i]), especie: k.dic.a_especie[k.a_especie[i]], tipo: k.dic.a_tipo[k.a_tipo[i]],
         rotina: k.dic.a_rotina[k.a_rotina[i]], orgao: k.dic.a_orgao[k.a_orgao[i]], pagina: k.a_pag[i], meta_id: k.a_meta[i],
-        ...cartaoEdicao(k.edicoes[k.a_ed[i]])}));
+        ...cartaoEdicao(k.edicoes[k.a_ed[i]], k.a_pag[i])}));
     },
     // trechos destacados das páginas já mostradas na tela
     async trechos({ano, expr, ids, a, z, v}){

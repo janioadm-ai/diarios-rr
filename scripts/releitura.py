@@ -149,25 +149,26 @@ def leitura_tesseract(page, dpi, modelo, recorte=None, giro=0):
     return fora
 
 
-_pp = None
+_pp = {}
 
 
-def leitura_pp(page, dpi=200, recorte=None, giro=0):
-    """PP-OCRv6 (RapidOCR). Sem os dois limites de fábrica, que cortam página densa: mil linhas por página e 2000 pontos de lado."""
-    global _pp
+def leitura_pp(page, dpi=200, recorte=None, giro=0, reforco=False):
+    """PP-OCRv6 (RapidOCR). Sem os dois limites de fábrica, que cortam página densa: mil linhas por página e 2000 pontos de lado.
+    reforco: usa o reconhecedor maior, dez vezes mais lento, que erra bem menos em imagem ruim."""
     import numpy as np
-    if _pp is None:
+    if reforco not in _pp:
         import logging
         logging.disable(logging.INFO)
-        from rapidocr import RapidOCR
-        _pp = RapidOCR(params={"EngineConfig.onnxruntime.intra_op_num_threads": 1,
+        from rapidocr import ModelType, RapidOCR
+        _pp[reforco] = RapidOCR(params={"EngineConfig.onnxruntime.intra_op_num_threads": 1,
                                "EngineConfig.onnxruntime.inter_op_num_threads": 1,
                                "Global.use_cls": False, "Global.text_score": 0.3,
-                               "Global.max_side_len": 7000, "Det.max_candidates": 8000})
+                               "Global.max_side_len": 7000, "Det.max_candidates": 8000,
+                               "Rec.model_type": ModelType.MEDIUM if reforco else ModelType.SMALL})
     px, x0, y0 = _desenhar(page, dpi, fitz().csRGB, recorte, giro)
     img = np.frombuffer(px.samples, np.uint8).reshape(px.height, px.width, 3)[:, :, ::-1].copy()
     k, fora = 720 / dpi, []
-    for n, palavras in enumerate(_pp(img, return_word_box=True).word_results or ()):
+    for n, palavras in enumerate(_pp[reforco](img, return_word_box=True).word_results or ()):
         for texto, conf, caixa in (p for p in palavras if len(p) == 3):  # sem letra nenhuma, vem um par vazio
             xs, ys = [p[0] for p in caixa], [p[1] for p in caixa]
             if texto.strip():
@@ -235,9 +236,9 @@ VOTO = {"t230": 1.0, "b300": 1.0, "t200": 1.0, "pp": 0.9, "antiga": 0.55}      #
 GRAFIA = {"t230": 1.0, "b300": 1.05, "t200": 0.95, "pp": 0.55, "antiga": 0.5}  # peso na escolha de acento e pontuação
 # imagem colada em diário digital (scripts/paginas_imagem.py): o PP-OCR lê em várias resoluções e manda; o Tesseract ("z...")
 # erra muito em tabela e imagem de pouca nitidez, mas acentua melhor
-PARTIDA.update({"pp200": 1.0, "pp150": 0.9, "pp300": 0.9, "pp250": 0.9, "pp100": 0.9, "pp400": 0.9})
-VOTO.update({"pp200": 1.0, "pp150": 1.0, "pp300": 1.0, "pp250": 1.0, "pp100": 1.0, "pp400": 1.0, "z230": 0.5, "z300": 0.5})
-GRAFIA.update({"pp200": 0.6, "pp150": 0.6, "pp300": 0.6, "pp250": 0.6, "pp100": 0.6, "pp400": 0.6, "z230": 1.0, "z300": 1.05})
+PARTIDA.update({"m200": 1.05, "pp200": 1.0, "pp150": 0.9, "pp300": 0.9, "pp250": 0.9, "pp100": 0.9, "pp400": 0.9})
+VOTO.update({"m200": 1.0, "pp200": 1.0, "pp150": 1.0, "pp300": 1.0, "pp250": 1.0, "pp100": 1.0, "pp400": 1.0, "z230": 0.5, "z300": 0.5})
+GRAFIA.update({"m200": 0.6, "pp200": 0.6, "pp150": 0.6, "pp300": 0.6, "pp250": 0.6, "pp100": 0.6, "pp400": 0.6, "z230": 1.0, "z300": 1.05})
 MARGEM = 0.35  # vantagem mínima para trocar a palavra da leitura de partida
 
 
@@ -541,7 +542,7 @@ def _ruido(w, grades):
 def _acrescentar(res, leituras, grades, partida):
     """Palavras que a leitura de partida não viu e outra viu: entram se outra leitura confirma ou se são palavra certa."""
     grade = Grade(res)
-    for nome in ("b300", "t230", "t200", "pp", "pp200", "pp300", "pp150", "pp250", "pp400", "pp100", "z300", "z230", "antiga"):
+    for nome in ("b300", "t230", "t200", "pp", "m200", "pp200", "pp300", "pp150", "pp250", "pp400", "pp100", "z300", "z230", "antiga"):
         if nome == partida or nome not in leituras:
             continue
         linhas = collections.defaultdict(list)
@@ -869,8 +870,21 @@ def pontos(t):
     return boas - 0.5 * (total - boas)
 
 
+def contem(novo, atual):
+    """Todas as linhas do texto atual estão no novo, na mesma ordem?"""
+    fim = 0
+    for linha in atual.split("\n"):
+        fim = novo.find(linha, fim)
+        if fim < 0:
+            return False
+        fim += len(linha)
+    return True
+
+
 def texto_final(tipo, atual, novo):
     """O texto que fica: o novo só entra se for melhor que o atual."""
+    if tipo == "imagem":  # diário digital (scripts/paginas_imagem.py): o texto de hoje, inteiro, com o das imagens no meio
+        return novo if novo != atual and contem(novo, atual) else atual
     if tipo == "com_imagem":
         return atual if qualidade(novo)[1] < 5 or novo in atual else f"{atual}\n{novo}"
     vantagem = 1.1 if tipo == "digital_ruim" else 1.0
@@ -882,8 +896,9 @@ def aplicar(banco, textos):
     import sqlite3
     sys.path.insert(0, str(Path(__file__).parent))
     from comum import Classificador
+    from paginas_imagem import faixas, paginas_de
     con, cl = sqlite3.connect(banco), Classificador()
-    mudou, ficou, sem, editadas = 0, 0, 0, set()
+    mudou, ficou, sem, editadas, com_imagem = 0, 0, 0, set(), collections.defaultdict(set)
     with lzma.open(textos, "rt", encoding="utf-8") as f:
         for reg in map(json.loads, f):
             achado = con.execute("SELECT c.id, c.texto, m.edicao_id FROM edicoes e JOIN meta m ON m.edicao_id = e.id "
@@ -899,12 +914,17 @@ def aplicar(banco, textos):
                 ficou += 1
                 continue
             mudou += 1
+            if reg["t"] == "imagem":
+                com_imagem[edicao].add(reg["p"])
             con.execute("UPDATE conteudo SET texto = ? WHERE id = ?", (novo, ident))
             t = cl.classificar(novo)
             con.execute("UPDATE meta SET orgaos=?, areas=?, categorias=?, tipos=? WHERE id=?",
                         (t["orgaos"], t["areas"], t["categorias"], t["tipos"], ident))
     # o site avisa que o texto dessas edições foi lido de imagem e pode ter pequenos erros
     marcadas = con.executemany("UPDATE edicoes SET ocr = 1 WHERE id = ? AND ocr <> 1", [(e,) for e in editadas]).rowcount
+    for e, paginas in com_imagem.items():  # edição digital: o aviso vale só para as páginas que tinham imagem
+        con.execute("UPDATE edicoes SET ocr = ? WHERE id = ? AND ocr <> 1",
+                    (faixas(paginas | paginas_de(con.execute("SELECT ocr FROM edicoes WHERE id = ?", (e,)).fetchone()[0])), e))
     con.commit()
     if mudou or marcadas > 0:
         con.execute("INSERT INTO busca(busca) VALUES('rebuild')")

@@ -12,12 +12,16 @@ import pymupdf as fitz
 
 sys.path.insert(0, str(Path(__file__).parent))
 from comum import Classificador, texto_pagina  # noqa: E402
+from paginas_imagem import paginas_de  # noqa: E402
 
 banco, pasta_pdfs = Path(sys.argv[1]), Path(sys.argv[2])
 con = sqlite3.connect(banco)
 cl = Classificador()
 mudou = total = faltando = 0
-for ed_id, arquivo in con.execute("SELECT id, arquivo FROM edicoes ORDER BY id").fetchall():
+for ed_id, arquivo, ocr in con.execute("SELECT id, arquivo, ocr FROM edicoes ORDER BY id").fetchall():
+    if ocr == 1:  # edição escaneada: o texto bom é o da releitura (scripts/releitura.py), não o que vem escondido no PDF
+        continue
+    lidas = paginas_de(ocr)  # páginas com texto lido de imagem (scripts/paginas_imagem.py)
     pdf = pasta_pdfs / arquivo
     if not pdf.exists():
         faltando += 1
@@ -26,7 +30,7 @@ for ed_id, arquivo in con.execute("SELECT id, arquivo FROM edicoes ORDER BY id")
     with fitz.open(pdf) as doc:
         for n, page in enumerate(doc, 1):
             mid = paginas.get(n)
-            if mid is None:
+            if mid is None or n in lidas:
                 continue
             novo = texto_pagina(page)
             (antigo,) = con.execute("SELECT texto FROM conteudo WHERE id = ?", (mid,)).fetchone()

@@ -601,7 +601,7 @@ function chips(r){
   const out = [];
   for(const campo of ["tipos","orgaos","areas","categorias"])
     (r[campo] || "").split("|").filter(Boolean).slice(0, 4).forEach(t => out.push(`<span class="chip">${esc(t)}</span>`));
-  if(r.ocr) out.push(`<span class="chip ocr" title="Texto lido de imagem: pode conter pequenos erros">OCR</span>`);
+  if(r.ocr) out.push(`<span class="chip ocr" title="Texto lido de imagem: pode ter erros, sobretudo em nomes e números. Confira no original.">OCR</span>`);
   return out.join("");
 }
 
@@ -617,7 +617,7 @@ function desenharAto(r, ano){
   div.innerHTML = `
     <div class="titulo">${destacar(r.cabecalho, rx)}</div>
     <div class="ementa">${destacar(r.ementa, rx)}</div>
-    <div class="chips"><span class="chip">${esc(r.tipo)}</span>${r.rotina ? `<span class="chip ocr" title="Rotina de pessoal">Rotina · ${esc(r.rotina)}</span>` : ""}${orgs}${r.ocr ? `<span class="chip ocr" title="Texto lido de imagem">OCR</span>` : ""}</div>
+    <div class="chips"><span class="chip">${esc(r.tipo)}</span>${r.rotina ? `<span class="chip ocr" title="Rotina de pessoal">Rotina · ${esc(r.rotina)}</span>` : ""}${orgs}${r.ocr ? `<span class="chip ocr" title="Texto lido de imagem: pode ter erros, sobretudo em nomes e números. Confira no original.">OCR</span>` : ""}</div>
     <div class="onde">
       <span>${ed}, pág. ${r.pagina} · DOE de ${dataBR(r.data)}</span>
       <span class="acoes">
