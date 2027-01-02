@@ -22,6 +22,7 @@ ou o e-mail marcio.janio.campos.azevedo@gmail.com.
   palavras estavam certas.
 - **Edição nova já entra com as imagens lidas.** Se forem mais de 40 páginas de imagem, a edição entra na hora e o texto das
   imagens chega na atualização seguinte.
+- **O nome do autor, no rodapé, abre o portal novo** (www.marcioazevedo.com.br). Ainda levava ao site antigo.
 - **Diários de 1998 a 2007 lidos de novo, página por página.** São as páginas guardadas como imagem, em que o texto saía
   cheio de erros. Nos anos piores (1998 a 2002), de cada 100 palavras, 80 agora saem iguais às do papel; no texto que vem no
   PDF oficial, são 52. Cada página só trocou de texto quando a leitura nova ficou melhor que a antiga. *(Corrigido: aqui estava
