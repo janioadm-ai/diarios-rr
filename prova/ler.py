@@ -46,7 +46,9 @@ def rapid(**k):
 
 def servidor(modelo, olho, pedido, extra=()):
     log = open("servidor.log", "w")
-    subprocess.Popen(["./llama/llama-server", "-m", modelo, "--mmproj", olho, "--temp", "0", "-c", "16384", "-np", "1",
+    exe = next(iter(sorted(Path("llama").rglob("llama-server"))), None)
+    cmd = [str(exe)] if exe else [str(next(iter(sorted(x for x in Path("llama").rglob("llama") if x.is_file())))), "serve"]
+    subprocess.Popen([*cmd, "-m", modelo, "--mmproj", olho, "--temp", "0", "-c", "16384", "-np", "1",
                       "-t", "4", "--port", "8080", "--jinja", *extra], stdout=log, stderr=log)
     for _ in range(300):
         try:

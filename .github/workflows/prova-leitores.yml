@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        leitor: [pp_pequeno, pp_medio, pp_latino, paddle_vl, paddle_vl_tabela, glm_ocr, lighton2, lighton3, lighton3_08]
+        leitor: [paddle_vl, paddle_vl_tabela, glm_ocr, lighton2, lighton3, lighton3_08]
     env:
       LEITOR: ${{ matrix.leitor }}
       GH_TOKEN: ${{ github.token }}
@@ -29,8 +29,19 @@ jobs:
           pip install -q pymupdf==1.28.2 rapidocr==3.10.1 onnxruntime==1.29.0 "huggingface_hub[cli]"
           case "$LEITOR" in pp_*) exit 0;; esac
           tag=$(gh api repos/ggml-org/llama.cpp/releases/latest --jq .tag_name); echo "llama.cpp $tag"
-          gh release download "$tag" --repo ggml-org/llama.cpp --pattern "llama-*-bin-ubuntu-x64.tar.gz" -O llama.tar.gz
-          mkdir -p llama && tar xzf llama.tar.gz -C llama --strip-components=1 && ls llama | head -40
+          gh api repos/ggml-org/llama.cpp/releases/latest --jq '.assets[].name' | tee arquivos.txt
+          a=$(grep -i -E 'linux|ubuntu' arquivos.txt | grep -i -E 'x64|x86_64|amd64' | grep -v -i -E 'vulkan|cuda|rocm|sycl|hip|openvino|cann|arm|s390|sha|sig' | head -1 || true)
+          echo "escolhido: $a"
+          mkdir -p llama
+          if [ -n "$a" ]; then
+            gh release download "$tag" --repo ggml-org/llama.cpp --pattern "$a" -D pacote
+            case "$a" in *.zip) unzip -q "pacote/$a" -d llama;; *) tar xf "pacote/$a" -C llama;; esac
+          else
+            git clone -q --depth 1 --branch "$tag" https://github.com/ggml-org/llama.cpp fonte
+            cmake -S fonte -B fonte/build -DCMAKE_BUILD_TYPE=Release -DLLAMA_CURL=OFF > /dev/null && cmake --build fonte/build -j 4 --target llama-server > /dev/null
+            cp -r fonte/build/bin/* llama/
+          fi
+          find llama -type f | head -60
           baixa() { python - "$@" <<'PY'
           import sys, shutil
           from huggingface_hub import HfApi, hf_hub_download
@@ -50,7 +61,7 @@ jobs:
             lighton2)    baixa ggml-org/LightOnOCR-2-1B-GGUF "q8+gguf+!mmproj" "mmproj";;
             lighton3*)
               repo=lightonai/LightOnOCR-3-1B; [ "$LEITOR" = lighton3_08 ] && repo=lightonai/LightOnOCR-3-0.8B
-              git clone -q --depth 1 --branch "$tag" https://github.com/ggml-org/llama.cpp fonte
+              [ -d fonte ] || git clone -q --depth 1 --branch "$tag" https://github.com/ggml-org/llama.cpp fonte
               pip install -q torch --index-url https://download.pytorch.org/whl/cpu
               pip install -q transformers sentencepiece safetensors ./fonte/gguf-py
               python -c "from huggingface_hub import snapshot_download; print(snapshot_download('$repo', local_dir='original'))"
